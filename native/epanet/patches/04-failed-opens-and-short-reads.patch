@@ -1,0 +1,122 @@
+--- a/src/epanet.c
++++ b/src/epanet.c
+@@ -495,5 +495,10 @@
+     ERRCODE(openhyd(p));
+     if (!errcode) p->hydraul.OpenHflag = TRUE;
+-    else errmsg(p, errcode);
++    else
++    {
++        // EN_closeH skips partial opens when OpenHflag is false.
++        closehyd(p);
++        errmsg(p, errcode);
++    }
+     return errcode;
+ }
+--- a/src/util/errormanager.c
++++ b/src/util/errormanager.c
+@@ -38,5 +38,5 @@
+ 	error_handle = (error_handle_t*)calloc(1, sizeof(error_handle_t));
+ 
+-	error_handle->p_msg_lookup = p_error_message;
++	if (error_handle) error_handle->p_msg_lookup = p_error_message;
+ 
+ 	return error_handle;
+--- a/src/util/filemanager.c
++++ b/src/util/filemanager.c
+@@ -43,5 +43,6 @@
+     file_handle = (file_handle_t *)calloc(1, sizeof(file_handle_t));
+ 
+-	file_handle->filename = NULL;
++	if (!file_handle) return NULL;
++    file_handle->filename = NULL;
+ 	file_handle->file = NULL;
+ 
+@@ -73,6 +74,5 @@
+     if (filename == NULL)
+         _get_temp_filename(&(file_handle->filename));
+-    else
+-        cstr_duplicate(&(file_handle->filename), filename);
++    else if (cstr_duplicate(&(file_handle->filename), filename)) return -1;
+ 
+     if (file_mode == NULL)
+--- a/src/outfile/src/epanet_output.c
++++ b/src/outfile/src/epanet_output.c
+@@ -40,4 +40,5 @@
+ #include <stdio.h>
+ #include <string.h>
++#include <math.h>
+ 
+ #include "util/errormanager.h"
+@@ -107,4 +108,10 @@
+         p_data->error_handle = create_error_manager(&errorLookup);
+         p_data->file_handle = create_file_manager();
++        if (!p_data->file_handle || !p_data->error_handle) {
++            if (p_data->file_handle) delete_file_manager(p_data->file_handle);
++            delete_error_manager(p_data->error_handle);
++            free(p_data);
++            return 411;
++        }
+         *dp_handle = p_data;
+     }
+@@ -454,6 +461,7 @@
+         if (!errorcode)
+         {
+-            seek_file(p_data->file_handle, offset, SEEK_SET);
+-            read_file(temp, 1, MAXID_P1, p_data->file_handle);
++            if (seek_file(p_data->file_handle, offset, SEEK_SET) ||
++                read_file(temp, 1, MAXID_P1, p_data->file_handle) != MAXID_P1)
++                errorcode = 436;
+ 
+             *name = temp;
+@@ -665,6 +673,7 @@
+         offset += ((attr - 1)*p_data->nodeCount)*WORDSIZE;
+ 
+-        seek_file(p_data->file_handle, offset, SEEK_SET);
+-        read_file(temp, WORDSIZE, p_data->nodeCount, p_data->file_handle);
++        if (seek_file(p_data->file_handle, offset, SEEK_SET) ||
++            read_file(temp, WORDSIZE, p_data->nodeCount, p_data->file_handle) != (size_t)p_data->nodeCount)
++            errorcode = 436;
+ 
+         *outValueArray = temp;
+@@ -715,6 +724,7 @@
+         offset += ((attr - 1)*p_data->linkCount)*WORDSIZE;
+ 
+-        seek_file(p_data->file_handle, offset, SEEK_SET);
+-        read_file(temp, WORDSIZE, p_data->linkCount, p_data->file_handle);
++        if (seek_file(p_data->file_handle, offset, SEEK_SET) ||
++            read_file(temp, WORDSIZE, p_data->linkCount, p_data->file_handle) != (size_t)p_data->linkCount)
++            errorcode = 436;
+ 
+         *outValueArray = temp;
+@@ -839,5 +849,5 @@
+ //   Warning code: 10
+ {
+-    INT4 magic1, magic2, hydcode;
++    INT4 magic1 = 0, magic2 = 0, hydcode = 0;
+     int errorcode = 0;
+     F_OFF filepos;
+@@ -859,5 +869,5 @@
+ 
+     // Is the file an EPANET binary file?
+-    if (magic1 != magic2) errorcode = 435;
++    if (!magic1 || magic1 != magic2) errorcode = 435;
+     // Does the binary file contain results?
+     else if (filepos < MINNREC*WORDSIZE || p_data->nPeriods == 0)
+@@ -886,6 +896,6 @@
+     offset += ((attr - 1)*p_data->nodeCount + (nodeIndex - 1))*WORDSIZE;
+ 
+-    seek_file(p_data->file_handle, offset, SEEK_SET);
+-    read_file(&y, WORDSIZE, 1, p_data->file_handle);
++    if (seek_file(p_data->file_handle, offset, SEEK_SET)) return NAN;
++    if (read_file(&y, WORDSIZE, 1, p_data->file_handle) != 1) return NAN;
+ 
+     return y;
+@@ -910,6 +920,6 @@
+     offset += ((attr - 1)*p_data->linkCount + (linkIndex - 1))*WORDSIZE;
+ 
+-    seek_file(p_data->file_handle, offset, SEEK_SET);
+-    read_file(&y, WORDSIZE, 1, p_data->file_handle);
++    if (seek_file(p_data->file_handle, offset, SEEK_SET)) return NAN;
++    if (read_file(&y, WORDSIZE, 1, p_data->file_handle) != 1) return NAN;
+ 
+     return y;

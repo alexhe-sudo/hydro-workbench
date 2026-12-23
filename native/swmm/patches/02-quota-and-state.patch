@@ -1,0 +1,78 @@
+--- a/src/solver/swmm5.c
++++ b/src/solver/swmm5.c
+@@ -95,6 +95,8 @@
+ #include "error.h"                     // error message codes
+ #include "text.h"                      // listing of all text strings 
+ 
++#include <omp.h>
++#include "keywords.h"
+ #include "swmm5.h"                     // declaration of SWMM's API functions
+ 
+ #define  MAX_EXCEPTIONS 100            // max. number of exceptions handled
+@@ -126,6 +128,7 @@
+ static int    IsStartedFlag;        // TRUE if a simulation has been started
+ static int    SaveResultsFlag;      // TRUE if output to be saved to binary file
+ static int    ExceptionCount;       // number of exceptions handled
++static int    hwBalanceDone;
+ static int    DoRunoff;             // TRUE if runoff is computed
+ static int    DoRouting;            // TRUE if flow routing is computed
+ static double RoutingDuration;      // duration of a set of routing steps (msecs)
+@@ -356,6 +359,7 @@
+         IsStartedFlag = TRUE;
+ 
+         // --- initialize global continuity errors
++        hwBalanceDone = 0;
+         RunoffError = 0.0;
+         GwaterError = 0.0;
+         FlowError = 0.0;
+@@ -635,6 +639,7 @@
+         if ( !ErrorCode && RptFlags.disabled == 0 )
+         {
+             massbal_report();
++            hwBalanceDone = 1;
+             stats_report();
+         }
+ 
+@@ -1719,3 +1724,42 @@
+     return rc;
+ }
+ #endif
++
++// project_validate clamps NumThreads against omp_get_max_threads().
++// Set the upper bound before opening, including for THREADS 0 (automatic).
++void hw_swmm_limit(int cap)
++{
++    omp_set_dynamic(0);
++    omp_set_num_threads(cap);
++}
++int hw_swmm_threads(void) { return NumThreads; }
++double hw_swmm_seconds(void) { return NewRoutingTime / 1000.0; }
++int hw_swmm_averages(void) { return RptFlags.averages; }
++int hw_swmm_modules(void)
++{
++    return ((DoRunoff && Frunoff.mode != USE_FILE) ? 1 : 0) |
++           (DoRouting ? 2 : 0) |
++           ((DoRouting && !IgnoreQuality && Nobjects[POLLUT]) ? 4 : 0) |
++           (hwBalanceDone ? 8 : 0);
++}
++const char *hw_swmm_section(int j)
++{
++    int k = Link[j].xsect.type;
++    if (k < 0 || k > STREET_XSECT) return NULL;
++    return XsectTypeWords[k];
++}
++double hw_swmm_area(int j)
++{
++    return Link[j].xsect.aFull * UCF(LENGTH) * UCF(LENGTH);
++}
++int hw_swmm_barrels(int j)
++{
++    return Conduit[Link[j].subIndex].barrels;
++}
++// Same expression as link_getResults(f=1), without allocating pollutant slots.
++double hw_swmm_capacity(int j)
++{
++    TXsect *x = &Link[j].xsect;
++    if (x->type == DUMMY || x->aFull <= 0.0) return 0.0;
++    return xsect_getAofY(x, Link[j].newDepth) / x->aFull;
++}

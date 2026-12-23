@@ -1,0 +1,74 @@
+--- /dev/null
++++ b/CMakeLists.txt
+@@ -0,0 +1,26 @@
++cmake_minimum_required(VERSION 3.15)
++project(hw_swmm VERSION 5.2.4 LANGUAGES C)
++if(NOT MSVC OR BUILD_SHARED_LIBS OR BUILD_TESTS OR BUILD_CLI OR
++   NOT CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "MultiThreadedDLL")
++    message(FATAL_ERROR "Expected static MSVC reference build with /MD")
++endif()
++set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
++file(WRITE "${CMAKE_BINARY_DIR}/compiler.txt" "MSVC ${CMAKE_C_COMPILER_VERSION}")
++file(GLOB solver src/solver/*.c)
++add_library(swmm5 STATIC ${solver})
++target_include_directories(swmm5 PRIVATE src/solver/include)
++target_compile_options(swmm5 PRIVATE /fp:precise /openmp /utf-8)
++add_library(swmm-output STATIC src/outfile/swmm_output.c src/outfile/errormanager.c)
++file(WRITE "${CMAKE_BINARY_DIR}/swmm_output_export.h" "#define EXPORT_OUT_API\n")
++target_include_directories(swmm-output PRIVATE src/outfile/include "${CMAKE_BINARY_DIR}")
++target_compile_options(swmm-output PRIVATE /fp:precise)
++# Private helper symbols overlap between EPA libraries. Never resolve them
++# through another engine's object files, even if a signature looks similar.
++foreach(sym strcomp match findmatch getLinkValue getNodeValue)
++    target_compile_definitions(swmm5 PRIVATE ${sym}=hw_swmm_${sym})
++endforeach()
++foreach(sym new_errormanager dst_errormanager check_error clear_error set_error
++            newCharArray newFloatArray newIntArray validateFile errorLookup
++            _fopen _fseek _ftell getLinkValue getNodeValue getSystemValue getSubcatchValue)
++    target_compile_definitions(swmm-output PRIVATE ${sym}=hw_smo_${sym})
++endforeach()
+--- a/src/solver/include/swmm5.h
++++ b/src/solver/include/swmm5.h
+@@ -26,7 +26,7 @@
+ // --- define DLLEXPORT
+ 
+ #ifdef WINDOWS
+-    #define DLLEXPORT __declspec(dllexport) __stdcall
++    #define DLLEXPORT /* static, x64 */
+ #else
+     #define DLLEXPORT
+ #endif
+--- a/src/solver/statsrpt.c
++++ b/src/solver/statsrpt.c
+@@ -26,7 +26,7 @@
+ //   - Adds a new Street & Inlet Summary table.
+ //   - Fixes value used for total reporting time.
+ //   Build 5.2.1:
+-//   - Replaces the "3" in "ft3" and "m3" with ANSI superscript (\xB3).
++//   - Replaces the "3" in "ft3" and "m3" with ANSI superscript (^3).
+ //   Build 5.2.2
+ //   - Calculation of % Evaporation and % Exfiltration losses for storage
+ //     units was corrected.
+@@ -479,8 +479,8 @@
+                 FlowUnitWords[FlowUnits], VolUnitsWords[UnitSystem]);
+             if ( RouteModel == DW )      fprintf(Frpt.file, "    %6s",
+                                          PondingUnitsWords[UnitSystem]);
+-            else if ( UnitSystem == US ) fprintf(Frpt.file, "  1000 ft\xB3");
+-            else                         fprintf(Frpt.file, "   1000 m\xB3");
++            else if ( UnitSystem == US ) fprintf(Frpt.file, "  1000 ft^3");
++            else                         fprintf(Frpt.file, "   1000 m^3");
+             fprintf(Frpt.file,
+ "\n  --------------------------------------------------------------------------");
+             n = 1;
+@@ -529,9 +529,9 @@
+ "\n                         Average    Avg   Evap  Exfil     Maximum    Max    Time of Max    Maximum"
+ "\n                          Volume   Pcnt   Pcnt   Pcnt      Volume   Pcnt     Occurrence    Outflow");
+         if ( UnitSystem == US ) fprintf(Frpt.file,
+-"\n  Storage Unit          1000 ft\xB3   Full   Loss   Loss    1000 ft\xB3   Full    days hr:min        ");
++"\n  Storage Unit          1000 ft^3   Full   Loss   Loss    1000 ft^3   Full    days hr:min        ");
+         else fprintf(Frpt.file,
+-"\n  Storage Unit           1000 m\xB3   Full   Loss   Loss     1000 m\xB3   Full    days hr:min        ");
++"\n  Storage Unit           1000 m^3   Full   Loss   Loss     1000 m^3   Full    days hr:min        ");
+         fprintf(Frpt.file, "%3s", FlowUnitWords[FlowUnits]);
+         fprintf(Frpt.file,
+ "\n  ------------------------------------------------------------------------------------------------");

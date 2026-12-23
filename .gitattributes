@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.inp -text
+/native/epanet/upstream/** -text
+/native/swmm/upstream/** -text
+/native/swmm/patches/** -text
+/fixtures/0a3/** -text

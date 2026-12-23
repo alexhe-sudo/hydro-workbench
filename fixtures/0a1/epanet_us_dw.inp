@@ -1,0 +1,27 @@
+[TITLE]
+US Customary Darcy-Weisbach Fixture
+
+[JUNCTIONS]
+;ID              Elev       Demand
+ J10             100.0      250.0
+ J20             95.0       180.0
+
+[RESERVOIRS]
+ R10             180.0
+
+[PIPES]
+;ID              Node1      Node2      Length     Diameter   Roughness  MinorLoss  Status
+ P10             R10        J10        1200.0     12.0       0.00085    0.0        Open ; D-W roughness (ft -> mm), NOT H-W C!
+ P11             J10        J20        850.0      8.0        0.00050    0.0        Open
+
+[OPTIONS]
+ UNITS              GPM
+ HEADLOSS           D-W
+ DEMAND MODEL       DDA
+
+[COORDINATES]
+ R10             0.0        0.0
+ J10             1200.0     0.0
+ J20             2050.0     0.0
+
+[END]

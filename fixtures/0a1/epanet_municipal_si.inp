@@ -1,0 +1,104 @@
+﻿[TITLE]
+ 某市中心城区给水管网 0A1 回归基准模型（SI / H-W）
+
+[JUNCTIONS]
+;ID              Elev       Demand     Pattern         ; 中文表头注释
+ J1              12.50      8.0        P_DAY           ; 居民区主节点
+ J2              11.20      0.0                        ; 需水量由 [DEMANDS] 覆盖
+ J3              10.00      5.5        P_DAY           ; 商业区节点
+
+[RESERVOIRS]
+;ID              Head       Pattern
+ R1              48.00                                 ; 净水厂清水池
+
+[TANKS]
+;ID              Elevation  InitLevel  MinLevel  MaxLevel  Diameter  MinVol  VolCurve
+ T1              32.0       4.0        1.0       6.0       18.0      0
+
+[PIPES]
+;ID              Node1      Node2      Length     Diameter   Roughness  MinorLoss  Status
+ P1              R1         J1         450.0      300.0      130        0.5        Open   ; 主输水管 DN300
+ P2              J1         J2         320.0      200.0      130        Open              ; 省略局部损失列直接写状态
+ P3              J2         J3         280.0      150.0      120        0.0        CV     ; 止回管，禁止切换开关
+ P4              J3         T1         600.0      250.0      135        0.2        Open
+
+[PUMPS]
+;ID              Node1      Node2      Parameters
+ PMP1            R1         J1         HEAD C_PUMP
+
+[VALVES]
+;ID              Node1      Node2      Diameter   Type       Setting    MinorLoss
+ V1              J1         J3         200        PRV        28.0       0.0
+
+[EMITTERS]
+;Junction        Coefficient
+ J3              0.15                                  ; 漏损模拟发射器
+
+[DEMANDS]
+;Junction        Demand     Pattern    Category
+ J2              12.0       P_DAY      ;居民
+ J2              4.0        P_NIGHT    ;工业
+
+[STATUS]
+;ID              Status/Setting
+ PMP1            Open
+
+[PATTERNS]
+;ID              Multipliers
+ P_DAY           0.8  1.0  1.2  1.1
+ P_NIGHT         0.5  0.6  0.7  0.5
+
+[CURVES]
+;ID              X-Value    Y-Value
+ C_PUMP          50         35
+
+[CONTROLS]
+LINK PMP1 OPEN IF NODE T1 BELOW 2.0
+LINK PMP1 CLOSED IF NODE T1 ABOVE 5.5
+
+[RULES]
+RULE R_NIGHT_PRV
+IF SYSTEM CLOCKTIME >= 10 PM
+THEN VALVE V1 SETTING IS 24.0
+
+[OPTIONS]
+ UNITS              LPS
+ HEADLOSS           H-W
+ DEMAND MODEL       DDA
+ MINIMUM PRESSURE   0.0
+ REQUIRED PRESSURE  15.0
+ PRESSURE EXPONENT  0.5
+ SPECIFIC GRAVITY   1.0
+
+[COORDINATES]
+;Node            X-Coord    Y-Coord
+ R1              501200.0   3510400.0
+ J1              501650.0   3510400.0
+ J2              501970.0   3510400.0
+ J3              502250.0   3510400.0
+ T1              502850.0   3510400.0
+
+[VERTICES]
+;Link            X-Coord    Y-Coord
+ P4              502550.0   3510520.0
+
+[LABELS]
+;X-Coord         Y-Coord    Label & Anchor Node
+ 501650.0        3510480.0  "一期核心供水片区"
+
+[TAGS]
+ LINK            P1         TRUNK
+ LINK            P2         TRUNK
+ NODE            J2         KEY_USER
+
+[BACKDROP]
+ DIMENSIONS      501000.0   3510000.0  503000.0   3511000.0
+ UNITS           METERS
+ FILE            "backdrop/city base.bmp"
+
+[X_DESIGN_META]
+; 自定义未建模扩展节，必须原样无损保留
+PROJECT_CODE     HW-2026-001
+REVIEWER         总工室
+
+[END]

@@ -1,0 +1,59 @@
+--- a/src/epanet.c
++++ b/src/epanet.c
+@@ -2729,6 +2729,18 @@
+     Nodal Demand Functions
+ 
+ ********************************************************************/
++
++// Read only after EN_runH: hydsolver.c stores full demand in DemandFlow.
++int HW_junction_flows(EN_Project p, int i, double *required, double *emitter)
++{
++    if (!p->hydraul.OpenHflag || i < 1 || i > p->network.Njuncs) return 203;
++    *required = p->hydraul.DemandFlow[i] * p->Ucf[FLOW];
++    *emitter = p->hydraul.EmitterFlow[i] * p->Ucf[FLOW];
++    return 0;
++}
++
++// Use the actual parser flag after adjustdata, not ENR's swapped KPA/MTR enum.
++int HW_pressure_unit(EN_Project p) { return p->parser.Pressflag; }
+ 
+ int DLLEXPORT EN_getdemandmodel(EN_Project p, int *model, double *pmin,
+                                 double *preq, double *pexp)
+--- a/src/outfile/src/epanet_output.c
++++ b/src/outfile/src/epanet_output.c
+@@ -210,7 +210,7 @@
+     // If error close the binary file
+     if (errorcode > 400) {
+         set_error(p_data->error_handle, errorcode);
+-        ENR_close(&p_handle);
++        // Caller owns the handle on failure too. ENR_close takes its address.
+     }
+ 
+     return errorcode;
+@@ -253,6 +253,7 @@
+ {
+     int errorcode = 0;
+     int* temp = newIntArray(NELEMENTTYPES);
++    if (!temp) return 411;
+     data_t* p_data;
+ 
+     p_data = (data_t*)p_handle;
+@@ -914,6 +915,18 @@
+     return y;
+ }
+ 
++// v2.2 only defines unprefixed single-value readers. The Rust adapter
++// validates periods, attributes and one-based indices before calling them.
++float ENR_getNodeValue(ENR_Handle h, int t, int i, int a)
++{
++    return getNodeValue(h, t, i, a);
++}
++
++float ENR_getLinkValue(ENR_Handle h, int t, int i, int a)
++{
++    return getLinkValue(h, t, i, a);
++}
++
+ float* newFloatArray(int n)
+ //
+ //  Warning: Caller must free memory allocated by this function.

@@ -1,0 +1,133 @@
+{
+  "price_book_id": "sample-reference-cny",
+  "currency": "CNY",
+  "source": "示例参考价，非国家定额；仅用于测试与流程演示",
+  "effective_date": "2026-01-01",
+  "entries": [
+    {
+      "spec_id": "K9-100",
+      "material_price_cny_per_m": 120.0,
+      "install_price_cny_per_m": 45.0
+    },
+    {
+      "spec_id": "K9-150",
+      "material_price_cny_per_m": 150.0,
+      "install_price_cny_per_m": 50.0
+    },
+    {
+      "spec_id": "K9-200",
+      "material_price_cny_per_m": 185.0,
+      "install_price_cny_per_m": 55.0
+    },
+    {
+      "spec_id": "K9-250",
+      "material_price_cny_per_m": 220.0,
+      "install_price_cny_per_m": 60.0
+    },
+    {
+      "spec_id": "K9-300",
+      "material_price_cny_per_m": 260.0,
+      "install_price_cny_per_m": 70.0
+    },
+    {
+      "spec_id": "K9-400",
+      "material_price_cny_per_m": 330.0,
+      "install_price_cny_per_m": 85.0
+    },
+    {
+      "spec_id": "K9-500",
+      "material_price_cny_per_m": 410.0,
+      "install_price_cny_per_m": 100.0
+    },
+    {
+      "spec_id": "K9-600",
+      "material_price_cny_per_m": 500.0,
+      "install_price_cny_per_m": 120.0
+    },
+    {
+      "spec_id": "PE100-SDR17-110",
+      "material_price_cny_per_m": 45.0,
+      "install_price_cny_per_m": 18.0
+    },
+    {
+      "spec_id": "PE100-SDR17-160",
+      "material_price_cny_per_m": 80.0,
+      "install_price_cny_per_m": 25.0
+    },
+    {
+      "spec_id": "PE100-SDR17-200",
+      "material_price_cny_per_m": 120.0,
+      "install_price_cny_per_m": 30.0
+    },
+    {
+      "spec_id": "PE100-SDR17-250",
+      "material_price_cny_per_m": 175.0,
+      "install_price_cny_per_m": 35.0
+    },
+    {
+      "spec_id": "PE100-SDR17-315",
+      "material_price_cny_per_m": 260.0,
+      "install_price_cny_per_m": 45.0
+    },
+    {
+      "spec_id": "RC-II-300",
+      "material_price_cny_per_m": 90.0,
+      "install_price_cny_per_m": 70.0
+    },
+    {
+      "spec_id": "RC-II-400",
+      "material_price_cny_per_m": 130.0,
+      "install_price_cny_per_m": 85.0
+    },
+    {
+      "spec_id": "RC-II-500",
+      "material_price_cny_per_m": 175.0,
+      "install_price_cny_per_m": 100.0
+    },
+    {
+      "spec_id": "RC-II-600",
+      "material_price_cny_per_m": 230.0,
+      "install_price_cny_per_m": 120.0
+    },
+    {
+      "spec_id": "RC-II-800",
+      "material_price_cny_per_m": 360.0,
+      "install_price_cny_per_m": 150.0
+    },
+    {
+      "spec_id": "RC-II-1000",
+      "material_price_cny_per_m": 520.0,
+      "install_price_cny_per_m": 190.0
+    },
+    {
+      "spec_id": "HDPE-DW-200",
+      "material_price_cny_per_m": 95.0,
+      "install_price_cny_per_m": 40.0
+    },
+    {
+      "spec_id": "HDPE-DW-300",
+      "material_price_cny_per_m": 160.0,
+      "install_price_cny_per_m": 55.0
+    },
+    {
+      "spec_id": "HDPE-DW-400",
+      "material_price_cny_per_m": 240.0,
+      "install_price_cny_per_m": 70.0
+    },
+    {
+      "spec_id": "HDPE-DW-500",
+      "material_price_cny_per_m": 330.0,
+      "install_price_cny_per_m": 85.0
+    },
+    {
+      "spec_id": "HDPE-DW-600",
+      "material_price_cny_per_m": 450.0,
+      "install_price_cny_per_m": 105.0
+    },
+    {
+      "spec_id": "HDPE-DW-800",
+      "material_price_cny_per_m": 700.0,
+      "install_price_cny_per_m": 140.0
+    }
+  ]
+}

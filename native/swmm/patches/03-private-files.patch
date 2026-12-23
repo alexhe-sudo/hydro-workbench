@@ -1,0 +1,392 @@
+--- a/src/solver/climate.c
++++ b/src/solver/climate.c
+@@ -538,7 +538,7 @@
+     int i, m, y;
+ 
+     // --- open the file
+-    if ( (Fclimate.file = fopen(Fclimate.name, "rt")) == NULL )
++    if ( (Fclimate.file = hw_dep(Fclimate.name, "rt")) == NULL )
+     {
+         report_writeErrorMsg(ERR_CLIMATE_FILE_OPEN, Fclimate.name);
+         return;
+--- a/src/solver/funcs.h
++++ b/src/solver/funcs.h
+@@ -532,6 +532,7 @@
+ int      getInt(char *s, int *y);             // get integer from string
+ int      getFloat(char *s, float *y);         // get float from string
+ int      getDouble(char *s, double *y);       // get double from string
++FILE*    hw_dep(const char *name, const char *mode);
+ char*    getTempFileName(char *s);            // get temporary file name
+ int      findmatch(char *s, char *keyword[]); // search for matching keyword
+ int      match(char *str, char *substr);      // true if substr matches part of str
+--- a/src/solver/hotstart.c
++++ b/src/solver/hotstart.c
+@@ -81,6 +81,7 @@
+ 
+ void hotstart_close()
+ {
++    if (Fhotstart1.file) fclose(Fhotstart1.file);
+     if ( Fhotstart2.file )
+     {
+         saveRunoff();
+@@ -113,7 +114,7 @@
+ 
+     // --- try to open the file
+     if ( Fhotstart1.mode != USE_FILE ) return TRUE;
+-    if ( (Fhotstart1.file = fopen(Fhotstart1.name, "r+b")) == NULL)
++    if ( (Fhotstart1.file = hw_dep(Fhotstart1.name, "rb")) == NULL)
+     {
+         report_writeErrorMsg(ERR_HOTSTART_FILE_OPEN, Fhotstart1.name);
+         return FALSE;
+@@ -171,6 +172,7 @@
+     if ( fileVersion >= 3 ) readRunoff();
+     readRouting();
+     fclose(Fhotstart1.file);
++    Fhotstart1.file = NULL;
+     if ( ErrorCode ) return FALSE;
+     else return TRUE;
+ }
+--- a/src/solver/iface.c
++++ b/src/solver/iface.c
+@@ -81,7 +81,7 @@
+     // --- determine file disposition and type
+     if ( ntoks < 2 ) return error_setInpError(ERR_ITEMS, "");
+     k = (char)findmatch(tok[0], FileModeWords);
+-    if ( k < 0 ) return error_setInpError(ERR_KEYWORD, tok[0]);
++    if ( k != USE_FILE ) return error_setInpError(ERR_KEYWORD, tok[0]);
+     j = findmatch(tok[1], FileTypeWords);
+     if ( j < 0 ) return error_setInpError(ERR_KEYWORD, tok[1]);
+     if ( ntoks < 3 ) return 0;
+@@ -386,7 +386,7 @@
+     char  s[MAXLINE+1];                // general string variable
+ 
+     // --- open the routing interface file for reading text
+-    Finflows.file = fopen(Finflows.name, "rt");
++    Finflows.file = hw_dep(Finflows.name, "rt");
+     if ( Finflows.file == NULL )
+     {
+         report_writeErrorMsg(ERR_ROUTING_FILE_OPEN, Finflows.name);
+--- a/src/solver/input.c
++++ b/src/solver/input.c
+@@ -95,6 +95,8 @@
+     {
+         // --- skip blank lines & those beginning with a comment
+         lineCount++;
++        if (lineCount == 1 && !strncmp(line, "\xEF\xBB\xBF", 3))
++            memmove(line, line+3, strlen(line+3)+1);
+         sstrncpy(wLine, line, MAXLINE);     // make working copy of line
+         tok = strtok(wLine, SEPSTR);        // get first text token on line
+         if ( tok == NULL ) continue;
+@@ -178,6 +180,8 @@
+     {
+         // --- make copy of line and scan for tokens
+         lineCount++;
++        if (lineCount == 1 && !strncmp(line, "\xEF\xBB\xBF", 3))
++            memmove(line, line+3, strlen(line+3)+1);
+         sstrncpy(wLine, line, MAXLINE);
+         Ntokens = getTokens(wLine);
+ 
+--- a/src/solver/lid.c
++++ b/src/solver/lid.c
+@@ -571,7 +571,7 @@
+     rptFile = (TLidRptFile *) malloc(sizeof(TLidRptFile));
+     if ( rptFile == NULL ) return 0;
+     lidUnit->rptFile = rptFile;
+-    rptFile->file = fopen(fname, "wt");
++    rptFile->file = NULL; // External LID report destinations are forbidden.
+     if ( rptFile->file == NULL ) return 0;
+     return 1;
+ }
+--- a/src/solver/rain.c
++++ b/src/solver/rain.c
+@@ -150,7 +150,7 @@
+         break;
+ 
+       case USE_FILE:
+-        if ( (Frain.file = fopen(Frain.name, "r+b")) == NULL)
++        if ( (Frain.file = hw_dep(Frain.name, "rb")) == NULL)
+         {
+             report_writeErrorMsg(ERR_RAIN_FILE_OPEN, Frain.name);
+             return;
+@@ -170,6 +170,7 @@
+     if ( Frain.mode == SCRATCH_FILE || Frain.mode == SAVE_FILE )
+     {
+         createRainFile(count);
++        if (ErrorCode) return;
+     }
+ 
+     // --- initialize rain file
+@@ -314,7 +315,7 @@
+     StationID = NULL;
+ 
+     // --- check that rain file exists
+-    if ( (f = fopen(Gage[i].fname, "rt")) == NULL )
++    if ( (f = hw_dep(Gage[i].fname, "rt")) == NULL )
+         report_writeErrorMsg(ERR_RAIN_FILE_DATA, Gage[i].fname);
+     else
+     {
+@@ -362,7 +363,10 @@
+         report_writeErrorMsg(ERR_RAIN_IFACE_FORMAT, "");
+         return;
+     }
+-    fread(&kount, sizeof(int), 1, Frain.file);
++    if (fread(&kount, sizeof(int), 1, Frain.file) != 1 || kount <= 0) {
++        report_writeErrorMsg(ERR_RAIN_IFACE_FORMAT, "");
++        return;
++    }
+     filePos = ftell(Frain.file);
+ 
+     // --- locate information for each raingage in interface file
+@@ -400,7 +404,9 @@
+         fread(staID,      sizeof(char), MAXMSG+1, Frain.file);
+         fread(&interval,  sizeof(int), 1, Frain.file);
+         fread(&filePos1,  sizeof(int), 1, Frain.file);
+-        fread(&filePos2,  sizeof(int), 1, Frain.file);
++        if (fread(&filePos2, sizeof(int), 1, Frain.file) != 1 ||
++            !memchr(staID, 0, sizeof(staID)) || interval <= 0 ||
++            filePos1 < 0 || filePos2 < filePos1) return FALSE;
+         if ( strcmp(staID, Gage[i].staID) == 0 )
+         {
+             // --- match found; save file parameters
+--- a/src/solver/rdii.c
++++ b/src/solver/rdii.c
+@@ -425,7 +425,7 @@
+     if ( Frdii.mode == NO_FILE || ErrorCode ) return;
+ 
+     // --- try to open the RDII file in binary mode
+-    Frdii.file = fopen(Frdii.name, "rb");
++    Frdii.file = hw_dep(Frdii.name, "rb");
+     if ( Frdii.file == NULL)
+     {
+         if ( Frdii.mode == SCRATCH_FILE )
+@@ -470,7 +470,7 @@
+ void openRdiiTextFile()
+ {
+     // --- try to open the RDII file in text mode
+-    Frdii.file = fopen(Frdii.name, "rt");
++    Frdii.file = hw_dep(Frdii.name, "rt");
+     if ( Frdii.file == NULL)
+     {
+         if ( Frdii.mode == SCRATCH_FILE )
+@@ -501,7 +501,7 @@
+ //  Purpose: closes the RDII interface file.
+ //
+ {
+-    if ( Frdii.file ) fclose(Frdii.file);
++    if ( Frdii.file ) { fclose(Frdii.file); Frdii.file = NULL; }
+     if ( Frdii.mode == SCRATCH_FILE ) remove(Frdii.name);
+     FREE(RdiiNodeIndex);
+     FREE(RdiiNodeFlow);
+@@ -570,7 +570,7 @@
+     fread(&RdiiStep, sizeof(INT4), 1, Frdii.file);
+     if ( RdiiStep <= 0 ) return ERR_RDII_FILE_FORMAT;
+     fread(&NumRdiiNodes, sizeof(INT4), 1, Frdii.file);
+-    if ( NumRdiiNodes <= 0 ) return ERR_RDII_FILE_FORMAT;
++    if ( NumRdiiNodes <= 0 || NumRdiiNodes > Nobjects[NODE] ) return ERR_RDII_FILE_FORMAT;
+ 
+     // --- allocate memory for RdiiNodeIndex & RdiiNodeFlow arrays
+     RdiiNodeIndex = (int *) calloc(NumRdiiNodes, sizeof(int));
+@@ -580,10 +580,11 @@
+ 
+     // --- read indexes of RDII nodes
+     if ( feof(Frdii.file) ) return ERR_RDII_FILE_FORMAT;
+-    fread(RdiiNodeIndex, sizeof(INT4), NumRdiiNodes, Frdii.file);
++    if (fread(RdiiNodeIndex, sizeof(INT4), NumRdiiNodes, Frdii.file) != NumRdiiNodes) return ERR_RDII_FILE_FORMAT;
+     for ( i=0; i<NumRdiiNodes; i++ )
+     {
+         j = RdiiNodeIndex[i];
++        if (j < 0 || j >= Nobjects[NODE]) return ERR_RDII_FILE_FORMAT;
+         if ( Node[j].rdiiInflow == NULL ) return ERR_RDII_FILE_FORMAT;
+     }
+     if ( feof(Frdii.file) ) return ERR_RDII_FILE_FORMAT;
+@@ -605,31 +606,31 @@
+     char  s2[MAXLINE+1];
+ 
+     // --- check for correct file type
+-    fgets(line, MAXLINE, Frdii.file);
++    if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+     if ( !sscanf(line, "%s", s1) || strcmp(s1, "SWMM5") != 0 )
+         return ERR_RDII_FILE_FORMAT;
+ 
+     // --- skip title line
+-    fgets(line, MAXLINE, Frdii.file);
++    if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+ 
+     // --- read RDII UH time step interval (sec)
+     RdiiStep = 0;
+-    fgets(line, MAXLINE, Frdii.file);
++    if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+     if ( !sscanf(line, "%d", &RdiiStep) || RdiiStep <= 0 )
+         return ERR_RDII_FILE_FORMAT;
+ 
+     // --- skip over line with number of constituents (= 1 for RDII)
+-    fgets(line, MAXLINE, Frdii.file);
++    if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+ 
+     // --- read flow units
+-    fgets(line, MAXLINE, Frdii.file);
++    if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+     if ( sscanf(line, "%s %s", s1, s2) < 2 )
+         return ERR_RDII_FILE_FORMAT;
+     RdiiFlowUnits = findmatch(s2, FlowUnitWords);
+     if ( RdiiFlowUnits < 0 ) return ERR_RDII_FILE_FORMAT;
+ 
+     // --- read number of RDII nodes
+-    fgets(line, MAXLINE, Frdii.file);
++    if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+     if ( sscanf(line, "%d", &NumRdiiNodes) < 1 || NumRdiiNodes <= 0 )
+         return ERR_RDII_FILE_FORMAT;
+ 
+@@ -643,7 +644,7 @@
+     for ( i=0; i<NumRdiiNodes; i++ )
+     {
+         if ( feof(Frdii.file) ) return ERR_RDII_FILE_FORMAT;
+-        fgets(line, MAXLINE, Frdii.file);
++        if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+         if ( !sscanf(line, "%s", s1) )
+             return ERR_RDII_FILE_FORMAT;
+         j = project_findObject(NODE, s1);
+@@ -654,7 +655,7 @@
+ 
+     // --- skip column heading line
+     if ( feof(Frdii.file) ) return ERR_RDII_FILE_FORMAT;
+-    fgets(line, MAXLINE, Frdii.file);
++    if (!fgets(line, MAXLINE, Frdii.file)) return ERR_RDII_FILE_FORMAT;
+     return 0;
+ }
+ 
+@@ -701,7 +702,7 @@
+     for (i=0; i<NumRdiiNodes; i++)
+     {
+         if ( feof(Frdii.file) ) return;
+-        fgets(line, MAXLINE, Frdii.file);
++        if (!fgets(line, MAXLINE, Frdii.file)) return;
+         n = sscanf(line, "%s %d %d %d %d %d %d %lf",
+             s, &yr, &mon, &day, &hr, &min, &sec, &x);
+         if ( n < 8 ) return;
+@@ -1508,7 +1509,7 @@
+ 
+     // --- free allocated memory and close RDII file
+     freeRdiiMemory();
+-    if ( Frdii.file ) fclose(Frdii.file);
++    if ( Frdii.file ) { fclose(Frdii.file); Frdii.file = NULL; }
+ }
+ 
+ //=============================================================================
+--- a/src/solver/runoff.c
++++ b/src/solver/runoff.c
+@@ -106,7 +106,7 @@
+     switch ( Frunoff.mode )
+     {
+       case USE_FILE:
+-        if ( (Frunoff.file = fopen(Frunoff.name, "r+b")) == NULL)
++        if ( (Frunoff.file = hw_dep(Frunoff.name, "rb")) == NULL)
+             report_writeErrorMsg(ERR_RUNOFF_FILE_OPEN, Frunoff.name);
+         else runoff_initFile();
+         break;
+@@ -147,7 +147,7 @@
+     }
+ 
+     // --- close climate file if in use
+-    if ( Fclimate.file ) fclose(Fclimate.file);
++    if ( Fclimate.file ) { fclose(Fclimate.file); Fclimate.file = NULL; }
+ }
+ 
+ //=============================================================================
+--- a/src/solver/swmm5.c
++++ b/src/solver/swmm5.c
+@@ -288,7 +288,7 @@
+         // --- open a SWMM project
+         strcpy(InpDir, "");
+         project_open(f1, f2, f3);
+-        getAbsolutePath(f1, InpDir, sizeof(InpDir));
++        // Resolve generated ASCII names against the exclusive worker cwd.
+         if ( ErrorCode ) return ErrorCode;
+         IsOpenFlag = TRUE;
+         report_writeLogo();
+@@ -692,6 +692,7 @@
+ //
+ {
+     if ( Fout.file ) output_close();
++    if ( Fclimate.file ) fclose(Fclimate.file);
+     if ( IsOpenFlag ) project_close();
+     report_writeSysTime();
+     if ( Finp.file != NULL )
+@@ -1480,42 +1481,9 @@
+ //  Purpose: creates a temporary file name with path prepended to it.
+ //
+ {
+-// For Windows systems:
+-#ifdef WINDOWS
+-
+-    char* name = NULL;
+-    char* dir = NULL;
+-
+-    // --- set dir to user's choice of a temporary directory
+-    if (strlen(TempDir) > 0)
+-    {
+-        if (_mkdir(TempDir) == 0 || errno == EEXIST)
+-            dir = TempDir;
+-    }
+-
+-    // --- use _tempnam to get a pointer to an unused file name
+-    name = _tempnam(dir, "swmm");
+-    if (name == NULL) return NULL;
+-
+-    // --- copy the file name to fname
+-    if (strlen(name) <= MAXFNAME) sstrncpy(fname, name, MAXFNAME);
+-    else fname = NULL;
+-
+-    // --- free the pointer returned by _tempnam
+-    free(name);
+-
+-    // --- return the new contents of fname
++    static unsigned counter;
++    sprintf(fname, "hw-%u.tmp", ++counter);
+     return fname;
+-
+-// For non-Windows systems:
+-#else
+-
+-    // --- use system function mkstemp() to create a temporary file name
+-    sstrncpy(fname, "swmmXXXXXX", MAXFNAME);
+-    mkstemp(fname);
+-    return fname;
+-
+-#endif
+ }
+ 
+ //=============================================================================
+@@ -1763,3 +1731,21 @@
+     if (x->type == DUMMY || x->aFull <= 0.0) return 0.0;
+     return xsect_getAofY(x, Link[j].newDepth) / x->aFull;
+ }
++
++// No absolute paths, drive letters, dot components, devices, or writes.
++// RDII also reopens its own generated scratch file for reading.
++FILE *hw_dep(const char *name, const char *mode)
++{
++    const char *digits;
++    size_t n;
++    if (mode[0] != 'r') return NULL;
++    if (!strncmp(name, "deps/dep_", 9)) {
++        digits = name + 9;
++        n = strspn(digits, "0123456789");
++        if (n && !strcmp(digits+n, ".dat")) return fopen(name, mode);
++    }
++    if (Frdii.mode == SCRATCH_FILE && name == Frdii.name &&
++        !strncmp(name, "hw-", 3) && !strcmp(name+3+strspn(name+3, "0123456789"), ".tmp"))
++        return fopen(name, mode);
++    return NULL;
++}
+--- a/src/solver/table.c
++++ b/src/solver/table.c
+@@ -296,7 +296,7 @@
+     // --- open external file if used as the table's data source
+     if ( table->file.mode == USE_FILE )
+     {
+-        table->file.file = fopen(table->file.name, "rt");
++        table->file.file = hw_dep(table->file.name, "rt");
+         if ( table->file.file == NULL ) return ERR_TABLE_FILE_OPEN;
+     }
+ 

@@ -1,0 +1,647 @@
+--- a/src/outfile/errormanager.c
++++ b/src/outfile/errormanager.c
+@@ -21,7 +21,7 @@
+ 	error_handle_t* error_handle;
+ 	error_handle = (error_handle_t*)calloc(1, sizeof(error_handle_t));
+ 
+-	error_handle->p_msg_lookup = p_error_message;
++	if (error_handle) error_handle->p_msg_lookup = p_error_message;
+ 
+ 	return error_handle;
+ }
+--- a/src/outfile/swmm_output.c
++++ b/src/outfile/swmm_output.c
+@@ -11,6 +11,8 @@
+ 
+ 
+ #include <stdio.h>
++#include <math.h>
++#include <limits.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -82,7 +84,7 @@
+ //-----------------------------------------------------------------------------
+ void errorLookup(int errcode, char *errmsg, int length);
+ int  validateFile(data_t *p_data);
+-void initElementNames(data_t *p_data);
++int initElementNames(data_t *p_data);
+ 
+ double getTimeValue(data_t *p_data, int timeIndex);
+ float  getSubcatchValue(data_t *p_data, int timeIndex, int subcatchIndex, SMO_subcatchAttribute attr);
+@@ -115,6 +117,7 @@
+ 
+     if (priv_data != NULL) {
+         priv_data->error_handle = new_errormanager(&errorLookup);
++        if (!priv_data->error_handle) { free(priv_data); return -1; }
+         *p_handle = priv_data;
+     } else
+         errorcode = -1;
+@@ -165,84 +168,12 @@
+ //  Purpose: Open the output binary file and read the header.
+ //
+ {
+-    int   err, errorcode = 0;
+-    F_OFF offset;
+-
+-    data_t *p_data;
+-
+-    p_data = (data_t *)p_handle;
+-
+-    if (p_data == NULL)
+-        return -1;
+-    else {
+-        strncpy(p_data->name, path, MAXFILENAME);
+-
+-        // Attempt to open binary output file for reading only
+-        if ((_fopen(&(p_data->file), path, "rb")) != 0)
+-            errorcode = 434;
+-
+-        // --- validate the output file
+-        else if ((err = validateFile(p_data)) != 0)
+-            errorcode = err;
+-
+-        // If a warning is encountered read file header
+-        if (errorcode < 400) {
+-            // --- otherwise read additional parameters from start of file
+-            fseek(p_data->file, 3 * RECORDSIZE, SEEK_SET);
+-            fread(&(p_data->Nsubcatch), RECORDSIZE, 1, p_data->file);
+-            fread(&(p_data->Nnodes), RECORDSIZE, 1, p_data->file);
+-            fread(&(p_data->Nlinks), RECORDSIZE, 1, p_data->file);
+-            fread(&(p_data->Npolluts), RECORDSIZE, 1, p_data->file);
+-
+-            // Compute offset for saved subcatch/node/link input values
+-            offset =
+-                (p_data->Nsubcatch + 2) * RECORDSIZE    // Subcatchment area
+-                + (3 * p_data->Nnodes + 4) *
+-                      RECORDSIZE    // Node type, invert & max depth
+-                + (5 * p_data->Nlinks + 6) *
+-                      RECORDSIZE;    // Link type, z1, z2, max depth & length
+-            offset += p_data->ObjPropPos;
+-
+-            // Read number & codes of computed variables
+-            _fseek(p_data->file, offset, SEEK_SET);
+-            fread(&(p_data->SubcatchVars), RECORDSIZE, 1,
+-                  p_data->file);    // # Subcatch variables
+-
+-            _fseek(p_data->file, p_data->SubcatchVars * RECORDSIZE, SEEK_CUR);
+-            fread(&(p_data->NodeVars), RECORDSIZE, 1,
+-                  p_data->file);    // # Node variables
+-
+-            _fseek(p_data->file, p_data->NodeVars * RECORDSIZE, SEEK_CUR);
+-            fread(&(p_data->LinkVars), RECORDSIZE, 1,
+-                  p_data->file);    // # Link variables
+-
+-            _fseek(p_data->file, p_data->LinkVars * RECORDSIZE, SEEK_CUR);
+-            fread(&(p_data->SysVars), RECORDSIZE, 1,
+-                  p_data->file);    // # System variables
+-
+-            // --- read data just before start of output results
+-            offset = p_data->ResultsPos - 3 * RECORDSIZE;
+-            _fseek(p_data->file, offset, SEEK_SET);
+-            fread(&(p_data->StartDate), DATESIZE, 1, p_data->file);
+-            fread(&(p_data->ReportStep), RECORDSIZE, 1, p_data->file);
+-
+-            // --- compute number of bytes of results values used per time
+-            // period
+-            p_data->BytesPerPeriod =
+-                DATESIZE +
+-                (p_data->Nsubcatch * p_data->SubcatchVars +
+-                 p_data->Nnodes * p_data->NodeVars +
+-                 p_data->Nlinks * p_data->LinkVars + p_data->SysVars) *
+-                    RECORDSIZE;
+-        }
+-    }
+-    // If error close the binary file
+-    if (errorcode > 400) {
+-        set_error(p_data->error_handle, errorcode);
+-        SMO_close(&p_handle);
+-    }
+-
+-    return errorcode;
++    data_t *p_data = (data_t *)p_handle;
++    if (!p_data || p_data->file || !path) return -1;
++    if (_fopen(&p_data->file, path, "rb")) return 434;
++    // Ownership stays with the caller even on partial open. SMO_close
++    // releases the file and all partially populated name slots.
++    return set_error(p_data->error_handle, validateFile(p_data));
+ }
+ 
+ int EXPORT_OUT_API SMO_getVersion(SMO_Handle p_handle, int *version)
+@@ -262,7 +193,7 @@
+     if (p_data == NULL)
+         return -1;
+     else {
+-        fseek(p_data->file, 1 * RECORDSIZE, SEEK_SET);
++        if (_fseek(p_data->file, 1 * RECORDSIZE, SEEK_SET)) return 436;
+         if (fread(version, RECORDSIZE, 1, p_data->file) != 1)
+             errorcode = 436;
+     }
+@@ -328,8 +259,10 @@
+         errorcode = 414;
+     else {
+         // Set flow units flag
+-        fseek(p_data->file, 2*RECORDSIZE, SEEK_SET);
+-        fread(&temp[1], RECORDSIZE, 1, p_data->file);
++        if (_fseek(p_data->file, 2*RECORDSIZE, SEEK_SET) ||
++            fread(&temp[1], RECORDSIZE, 1, p_data->file) != 1) {
++            free(temp); return 436;
++        }
+ 
+         // Set unit system based on flow flag
+         if (temp[1] < SMO_CMS)
+@@ -342,8 +275,10 @@
+             temp[2] = SMO_NONE;
+         else {
+             offset = p_data->ObjPropPos - (p_data->Npolluts * RECORDSIZE);
+-            _fseek(p_data->file, offset, SEEK_SET);
+-            fread(&temp[2], RECORDSIZE, p_data->Npolluts, p_data->file);
++            if (_fseek(p_data->file, offset, SEEK_SET) ||
++                fread(&temp[2], RECORDSIZE, p_data->Npolluts, p_data->file) != p_data->Npolluts) {
++                free(temp); return 436;
++            }
+         }
+         *unitFlag = temp;
+     }
+@@ -374,8 +309,8 @@
+     if (p_data == NULL)
+         return -1;
+     else {
+-        fseek(p_data->file, 2 * RECORDSIZE, SEEK_SET);
+-        fread(unitFlag, RECORDSIZE, 1, p_data->file);
++        if (_fseek(p_data->file, 2 * RECORDSIZE, SEEK_SET) ||
++            fread(unitFlag, RECORDSIZE, 1, p_data->file) != 1) return 436;
+     }
+ 
+     return set_error(p_data->error_handle, errorcode);
+@@ -408,8 +343,10 @@
+         errorcode = 414;
+     else {
+         offset = p_data->ObjPropPos - (p_data->Npolluts * RECORDSIZE);
+-        _fseek(p_data->file, offset, SEEK_SET);
+-        fread(temp, RECORDSIZE, p_data->Npolluts, p_data->file);
++        if (_fseek(p_data->file, offset, SEEK_SET) ||
++            fread(temp, RECORDSIZE, p_data->Npolluts, p_data->file) != p_data->Npolluts) {
++            free(temp); return 436;
++        }
+ 
+         *unitFlag = temp;
+         *length   = p_data->Npolluts;
+@@ -486,7 +423,7 @@
+     else {
+         // Initialize the name array if necessary
+         if (p_data->elementNames == NULL)
+-            initElementNames(p_data);
++            return 423;
+ 
+         switch (type) {
+             case SMO_subcatch:
+@@ -526,6 +463,7 @@
+             *length = p_data->elementNames[idx].length;
+             *name   = newCharArray(*length + 1);
+             // Writes IDname and an additional null character to name
++            if (!*name) return 414;
+             strncpy(*name, p_data->elementNames[idx].IDname,
+                     (*length + 1) * sizeof(char));
+         }
+@@ -550,10 +488,10 @@
+ 
+     if (p_data == NULL)
+         errorcode = -1;
+-    else if (subcatchIndex < 0 || subcatchIndex > p_data->Nsubcatch)
++    else if (subcatchIndex < 0 || subcatchIndex >= p_data->Nsubcatch)
+         errorcode = 420;
+     else if (startPeriod < 0 || startPeriod >= p_data->Nperiods ||
+-             endPeriod <= startPeriod)
++             endPeriod <= startPeriod || endPeriod > p_data->Nperiods)
+         errorcode = 422;
+     // Check memory for outValues
+     else if
+@@ -561,9 +499,10 @@
+     errorcode = 411;
+     else {
+         // loop over and build time series
+-        for (k = 0; k < len; k++)
+-            temp[k] =
+-                getSubcatchValue(p_data, startPeriod + k, subcatchIndex, attr);
++        for (k = 0; k < len; k++) {
++            temp[k] = getSubcatchValue(p_data, startPeriod + k, subcatchIndex, attr);
++            if (!isfinite(temp[k])) { free(temp); return 436; }
++        }
+ 
+         *outValueArray = temp;
+         *length         = len;
+@@ -588,10 +527,10 @@
+ 
+     if (p_data == NULL)
+         errorcode = -1;
+-    else if (nodeIndex < 0 || nodeIndex > p_data->Nnodes)
++    else if (nodeIndex < 0 || nodeIndex >= p_data->Nnodes)
+         errorcode = 420;
+     else if (startPeriod < 0 || startPeriod >= p_data->Nperiods ||
+-             endPeriod <= startPeriod)
++             endPeriod <= startPeriod || endPeriod > p_data->Nperiods)
+         errorcode = 422;
+     // Check memory for outValues
+     else if
+@@ -599,8 +538,10 @@
+     errorcode = 411;
+     else {
+         // loop over and build time series
+-        for (k = 0; k < len; k++)
++        for (k = 0; k < len; k++) {
+             temp[k] = getNodeValue(p_data, startPeriod + k, nodeIndex, attr);
++            if (!isfinite(temp[k])) { free(temp); return 436; }
++        }
+ 
+         *outValueArray = temp;
+         *length         = len;
+@@ -625,10 +566,10 @@
+ 
+     if (p_data == NULL)
+         errorcode = -1;
+-    else if (linkIndex < 0 || linkIndex > p_data->Nlinks)
++    else if (linkIndex < 0 || linkIndex >= p_data->Nlinks)
+         errorcode = 420;
+     else if (startPeriod < 0 || startPeriod >= p_data->Nperiods ||
+-             endPeriod <= startPeriod)
++             endPeriod <= startPeriod || endPeriod > p_data->Nperiods)
+         errorcode = 422;
+     // Check memory for outValues
+     else if
+@@ -636,8 +577,10 @@
+     errorcode = 411;
+     else {
+         // loop over and build time series
+-        for (k = 0; k < len; k++)
++        for (k = 0; k < len; k++) {
+             temp[k] = getLinkValue(p_data, startPeriod + k, linkIndex, attr);
++            if (!isfinite(temp[k])) { free(temp); return 436; }
++        }
+ 
+         *outValueArray = temp;
+         *length         = len;
+@@ -662,7 +605,7 @@
+     if (p_data == NULL)
+         errorcode = -1;
+     else if (startPeriod < 0 || startPeriod >= p_data->Nperiods ||
+-             endPeriod <= startPeriod)
++             endPeriod <= startPeriod || endPeriod > p_data->Nperiods)
+         errorcode = 422;
+     // Check memory for outValues
+     else if
+@@ -670,8 +613,10 @@
+     errorcode = 411;
+     else {
+         // loop over and build time series
+-        for (k = 0; k < len; k++)
++        for (k = 0; k < len; k++) {
+             temp[k] = getSystemValue(p_data, startPeriod + k, attr);
++            if (!isfinite(temp[k])) { free(temp); return 436; }
++        }
+ 
+         *outValueArray = temp;
+         *length         = len;
+@@ -701,8 +646,10 @@
+         MEMCHECK(temp = newFloatArray(p_data->Nsubcatch)) errorcode = 411;
+     else {
+         // loop over and pull result
+-        for (k = 0; k < p_data->Nsubcatch; k++)
++        for (k = 0; k < p_data->Nsubcatch; k++) {
+             temp[k] = getSubcatchValue(p_data, periodIndex, k, attr);
++            if (!isfinite(temp[k])) { free(temp); return 436; }
++        }
+ 
+         *outValueArray = temp;
+         *length        = p_data->Nsubcatch;
+@@ -732,8 +679,10 @@
+         MEMCHECK(temp = newFloatArray(p_data->Nnodes)) errorcode = 411;
+     else {
+         // loop over and pull result
+-        for (k = 0; k < p_data->Nnodes; k++)
++        for (k = 0; k < p_data->Nnodes; k++) {
+             temp[k] = getNodeValue(p_data, periodIndex, k, attr);
++            if (!isfinite(temp[k])) { free(temp); return 436; }
++        }
+ 
+         *outValueArray = temp;
+         *length        = p_data->Nnodes;
+@@ -763,8 +712,10 @@
+         MEMCHECK(temp = newFloatArray(p_data->Nlinks)) errorcode = 411;
+     else {
+         // loop over and pull result
+-        for (k = 0; k < p_data->Nlinks; k++)
++        for (k = 0; k < p_data->Nlinks; k++) {
+             temp[k] = getLinkValue(p_data, periodIndex, k, attr);
++            if (!isfinite(temp[k])) { free(temp); return 436; }
++        }
+ 
+         *outValueArray = temp;
+         *length        = p_data->Nlinks;
+@@ -780,7 +731,7 @@
+ //
+ {
+     int     errorcode = 0;
+-    float   temp;
++    float   *temp;
+     data_t *p_data;
+ 
+     p_data = (data_t *)p_handle;
+@@ -791,9 +742,10 @@
+         errorcode = 422;
+     else {
+         // don't need to loop since there's only one system
+-        temp = getSystemValue(p_data, periodIndex, attr);
+-
+-        *outValueArray = &temp;
++        if (!(temp = newFloatArray(1))) return 414;
++        *temp = getSystemValue(p_data, periodIndex, attr);
++        if (!isfinite(*temp)) { free(temp); return 436; }
++        *outValueArray = temp;
+         *length        = 1;
+     }
+ 
+@@ -817,7 +769,7 @@
+         errorcode = -1;
+     else if (periodIndex < 0 || periodIndex >= p_data->Nperiods)
+         errorcode = 422;
+-    else if (subcatchIndex < 0 || subcatchIndex > p_data->Nsubcatch)
++    else if (subcatchIndex < 0 || subcatchIndex >= p_data->Nsubcatch)
+         errorcode = 423;
+     else if
+         MEMCHECK(temp = newFloatArray(p_data->SubcatchVars)) errorcode = 411;
+@@ -828,8 +780,13 @@
+         // add offset for subcatchment
+         offset += (subcatchIndex * p_data->SubcatchVars) * RECORDSIZE;
+ 
+-        _fseek(p_data->file, offset, SEEK_SET);
+-        fread(temp, RECORDSIZE, p_data->SubcatchVars, p_data->file);
++        if (_fseek(p_data->file, offset, SEEK_SET) ||
++
++            fread(temp, RECORDSIZE, p_data->SubcatchVars, p_data->file) != p_data->SubcatchVars) {
++
++            free(temp); return 436;
++
++        }
+ 
+         *outValueArray = temp;
+         *arrayLength   = p_data->SubcatchVars;
+@@ -855,7 +812,7 @@
+         errorcode = -1;
+     else if (periodIndex < 0 || periodIndex >= p_data->Nperiods)
+         errorcode = 422;
+-    else if (nodeIndex < 0 || nodeIndex > p_data->Nnodes)
++    else if (nodeIndex < 0 || nodeIndex >= p_data->Nnodes)
+         errorcode = 423;
+     else if
+         MEMCHECK(temp = newFloatArray(p_data->NodeVars)) errorcode = 411;
+@@ -868,8 +825,13 @@
+                    nodeIndex * p_data->NodeVars) *
+                   RECORDSIZE;
+ 
+-        _fseek(p_data->file, offset, SEEK_SET);
+-        fread(temp, RECORDSIZE, p_data->NodeVars, p_data->file);
++        if (_fseek(p_data->file, offset, SEEK_SET) ||
++
++            fread(temp, RECORDSIZE, p_data->NodeVars, p_data->file) != p_data->NodeVars) {
++
++            free(temp); return 436;
++
++        }
+ 
+         *outValueArray = temp;
+         *arrayLength   = p_data->NodeVars;
+@@ -895,7 +857,7 @@
+         errorcode = -1;
+     else if (periodIndex < 0 || periodIndex >= p_data->Nperiods)
+         errorcode = 422;
+-    else if (linkIndex < 0 || linkIndex > p_data->Nlinks)
++    else if (linkIndex < 0 || linkIndex >= p_data->Nlinks)
+         errorcode = 423;
+     else if
+         MEMCHECK(temp = newFloatArray(p_data->LinkVars)) errorcode = 411;
+@@ -909,8 +871,13 @@
+              p_data->Nnodes * p_data->NodeVars + linkIndex * p_data->LinkVars) *
+             RECORDSIZE;
+ 
+-        _fseek(p_data->file, offset, SEEK_SET);
+-        fread(temp, RECORDSIZE, p_data->LinkVars, p_data->file);
++        if (_fseek(p_data->file, offset, SEEK_SET) ||
++
++            fread(temp, RECORDSIZE, p_data->LinkVars, p_data->file) != p_data->LinkVars) {
++
++            free(temp); return 436;
++
++        }
+ 
+         *outValueArray = temp;
+         *arrayLength   = p_data->LinkVars;
+@@ -938,7 +905,7 @@
+         errorcode = 422;
+     else if
+         MEMCHECK(temp = newFloatArray(p_data->SysVars)) errorcode = 411;
+-    {
++    else {
+         // calculate byte offset to start time for series
+         offset = p_data->ResultsPos + (periodIndex)*p_data->BytesPerPeriod +
+                  2 * RECORDSIZE;
+@@ -949,8 +916,13 @@
+                    p_data->Nlinks * p_data->LinkVars) *
+                   RECORDSIZE;
+ 
+-        _fseek(p_data->file, offset, SEEK_SET);
+-        fread(temp, RECORDSIZE, p_data->SysVars, p_data->file);
++        if (_fseek(p_data->file, offset, SEEK_SET) ||
++
++            fread(temp, RECORDSIZE, p_data->SysVars, p_data->file) != p_data->SysVars) {
++
++            free(temp); return 436;
++
++        }
+ 
+         *outValueArray = temp;
+         *arrayLength   = p_data->SysVars;
+@@ -1040,57 +1012,65 @@
+ }
+ 
+ // Local functions:
+-int validateFile(data_t *p_data) {
+-    INT4 magic1, magic2, errcode;
+-    int  errorcode = 0;
+-
+-    // --- fast forward to end and read epilogue
+-    _fseek(p_data->file, -6 * RECORDSIZE, SEEK_END);
+-    fread(&(p_data->IDPos), RECORDSIZE, 1, p_data->file);
+-    fread(&(p_data->ObjPropPos), RECORDSIZE, 1, p_data->file);
+-    fread(&(p_data->ResultsPos), RECORDSIZE, 1, p_data->file);
+-    fread(&(p_data->Nperiods), RECORDSIZE, 1, p_data->file);
+-    fread(&errcode, RECORDSIZE, 1, p_data->file);
+-    fread(&magic2, RECORDSIZE, 1, p_data->file);
+-
+-    // --- rewind and read magic number from beginning of the file
+-    _fseek(p_data->file, 0L, SEEK_SET);
+-    fread(&magic1, RECORDSIZE, 1, p_data->file);
+-
+-    // Is this a valid SWMM binary output file?
+-    if (magic1 != magic2)
+-        errorcode = 435;
+-    // Does the binary file contain results?
+-    else if (p_data->Nperiods <= 0)
+-        errorcode = 436;
+-    // Were there problems with the model run?
+-    else if (errcode != 0)
+-        errorcode = 10;
+-
+-    return errorcode;
+-}
+-
+-void initElementNames(data_t *p_data) {
+-    int j, numNames;
+-
+-    numNames =
+-        p_data->Nsubcatch + p_data->Nnodes + p_data->Nlinks + p_data->Npolluts;
+-
+-    // allocate memory for array of idEntries
+-    p_data->elementNames = (idEntry*)calloc(numNames, sizeof(idEntry));
+-
+-    // Position the file to the start of the ID entries
+-    _fseek(p_data->file, p_data->IDPos, SEEK_SET);
+-
+-    for (j = 0; j < numNames; j++) {
+-        fread(&(p_data->elementNames[j].length), RECORDSIZE, 1, p_data->file);
+-
+-        p_data->elementNames[j].IDname =
+-            (char*)calloc(p_data->elementNames[j].length + 1, sizeof(char));
+-
+-        fread(p_data->elementNames[j].IDname, sizeof(char),
+-              p_data->elementNames[j].length, p_data->file);
+-    }
++int validateFile(data_t *d)
++{
++    int h[7], t[6], vars[4], i, j, code;
++    F_OFF end, pos, count, row;
++    FILE *f = d->file;
++    if (fread(h, 4, 7, f) != 7 || _fseek(f, -24, SEEK_END) ||
++        (end = _ftell(f)) < 28 || fread(t, 4, 6, f) != 6) return 436;
++    if (h[0] != 516114522 || h[1] != 52004 || h[2] < 0 || h[2] > 5 ||
++        t[5] != h[0] || t[4] || t[3] <= 0 || t[0] != 28 ||
++        t[1] < t[0] || t[2] <= t[1] || t[2] >= end) return 435;
++    for (i = 3; i <= 6; ++i) if (h[i] < 0) return 435;
++    count = (F_OFF)h[3]+h[4]+h[5]+h[6];
++    if (count*5 + 4LL*h[6] > t[1]-28) return 435;
++    d->IDPos = 28;
++    d->ObjPropPos = t[1];
++    d->ResultsPos = t[2];
++    d->Nperiods = t[3];
++    d->Nsubcatch = h[3];
++    d->Nnodes = h[4];
++    d->Nlinks = h[5];
++    d->Npolluts = h[6];
++    pos = t[1] + 4LL*(12 + h[3] + 3LL*h[4] + 5LL*h[5]);
++    if (pos + 4LL*(4 + 8 + 6 + 5 + 15 + 3LL*h[6]) + 12 != t[2] ||
++        _fseek(f, pos, SEEK_SET)) return 435;
++    vars[0] = d->SubcatchVars = 8 + h[6];
++    vars[1] = d->NodeVars = 6 + h[6];
++    vars[2] = d->LinkVars = 5 + h[6];
++    vars[3] = d->SysVars = 15;
++    for (i = 0; i < 4; ++i) {
++        if (fread(&code, 4, 1, f) != 1 || code != vars[i]) return 436;
++        for (j = 0; j < vars[i]; ++j)
++            if (fread(&code, 4, 1, f) != 1 || code != j) return 436;
++    }
++    if (fread(&d->StartDate, 8, 1, f) != 1 || !isfinite(d->StartDate) ||
++        fread(&d->ReportStep, 4, 1, f) != 1 || d->ReportStep <= 0) return 436;
++    // Upstream within-period offsets are signed int expressions.
++    row = 8 + 4LL*((F_OFF)h[3]*vars[0] + (F_OFF)h[4]*vars[1] +
++                   (F_OFF)h[5]*vars[2] + vars[3]);
++    if (row > INT_MAX || row*t[3] != end-t[2]) return 436;
++    d->BytesPerPeriod = row;
++    return initElementNames(d);
++}
++
++int initElementNames(data_t *d)
++{
++    int j, n = d->Nsubcatch + d->Nnodes + d->Nlinks + d->Npolluts;
++    F_OFF end = d->ObjPropPos - 4LL*d->Npolluts;
++    if (_fseek(d->file, d->IDPos, SEEK_SET)) return 436;
++    if (n && !(d->elementNames = calloc(n, sizeof(idEntry)))) return 414;
++    for (j = 0; j < n; ++j) {
++        idEntry *e = &d->elementNames[j];
++        if (fread(&e->length, 4, 1, d->file) != 1 ||
++            e->length <= 0 || e->length > 1024) return 436;
++        e->IDname = calloc(e->length + 1, 1);
++        if (!e->IDname) return 414;
++        if (fread(e->IDname, 1, e->length, d->file) != e->length ||
++            strlen(e->IDname) != e->length) return 436;
++    }
++    return _ftell(d->file) == end ? 0 : 436;
+ }
+ 
+ double getTimeValue(data_t *p_data, int timeIndex) {
+@@ -1102,8 +1082,8 @@
+     offset = p_data->ResultsPos + timeIndex * p_data->BytesPerPeriod;
+ 
+     // --- re-position the file and read the result
+-    _fseek(p_data->file, offset, SEEK_SET);
+-    fread(&value, RECORDSIZE * 2, 1, p_data->file);
++    if (_fseek(p_data->file, offset, SEEK_SET) ||
++        fread(&value, RECORDSIZE * 2, 1, p_data->file) != 1) return NAN;
+ 
+     return value;
+ }
+@@ -1121,8 +1101,8 @@
+     offset += RECORDSIZE * (subcatchIndex * p_data->SubcatchVars + attr);
+ 
+     // --- re-position the file and read the result
+-    _fseek(p_data->file, offset, SEEK_SET);
+-    fread(&value, RECORDSIZE, 1, p_data->file);
++    if (_fseek(p_data->file, offset, SEEK_SET) ||
++        fread(&value, RECORDSIZE, 1, p_data->file) != 1) return NAN;
+ 
+     return value;
+ }
+@@ -1141,8 +1121,8 @@
+                             nodeIndex * p_data->NodeVars + attr);
+ 
+     // --- re-position the file and read the result
+-    _fseek(p_data->file, offset, SEEK_SET);
+-    fread(&value, RECORDSIZE, 1, p_data->file);
++    if (_fseek(p_data->file, offset, SEEK_SET) ||
++        fread(&value, RECORDSIZE, 1, p_data->file) != 1) return NAN;
+ 
+     return value;
+ }
+@@ -1162,8 +1142,8 @@
+                             linkIndex * p_data->LinkVars + attr);
+ 
+     // --- re-position the file and read the result
+-    _fseek(p_data->file, offset, SEEK_SET);
+-    fread(&value, RECORDSIZE, 1, p_data->file);
++    if (_fseek(p_data->file, offset, SEEK_SET) ||
++        fread(&value, RECORDSIZE, 1, p_data->file) != 1) return NAN;
+ 
+     return value;
+ }
+@@ -1182,8 +1162,8 @@
+                             p_data->Nlinks * p_data->LinkVars + attr);
+ 
+     // --- re-position the file and read the result
+-    _fseek(p_data->file, offset, SEEK_SET);
+-    fread(&value, RECORDSIZE, 1, p_data->file);
++    if (_fseek(p_data->file, offset, SEEK_SET) ||
++        fread(&value, RECORDSIZE, 1, p_data->file) != 1) return NAN;
+ 
+     return value;
+ }
+@@ -1254,3 +1234,11 @@
+ {
+     return (char *)malloc((n) * sizeof(char));
+ }
++
++int hw_smo_date(SMO_Handle handle, int index, double *date)
++{
++    data_t *d = handle;
++    if (index < 0 || index >= d->Nperiods) return 422;
++    *date = getTimeValue(d, index);
++    return isfinite(*date) ? 0 : 436;
++}

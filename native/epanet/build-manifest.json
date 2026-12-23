@@ -1,0 +1,81 @@
+{
+  "repository": "https://github.com/OpenWaterAnalytics/EPANET",
+  "tag": "v2.2",
+  "commit": "4d8d82ddc260fce216af9321fc3d9a4646ac6827",
+  "license": "MIT",
+  "build_options": {
+    "BUILD_SHARED_LIBS": "OFF",
+    "BUILD_TESTS": "OFF",
+    "BUILD_PY_LIB": "OFF",
+    "BUILD_COVERAGE": "OFF",
+    "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL",
+    "configuration": "Release",
+    "crt": "/MD",
+    "arch": "x64"
+  },
+  "source_sha256": {
+    "AUTHORS": "ee2be137bdc9c03e0b0c18fac5370e8f8fd8d1482806c68844740eafcce4df01",
+    "CMakeLists.txt": "bb7df56b44647ff6aa24348fb12bb113e59d49c5b0fbf12ee49409e65e20014b",
+    "LICENSE": "f1220870f3cefa06b61e8b6fa6d70adee45c71938418279438853402c8aaec25",
+    "include/epanet2.h": "830d9469b317c6742916ea0b9960a5b2e2f7ce28e3aec5f961a25085f8117555",
+    "include/epanet2_2.h": "1b43230ad822267645882a36e1be2212acab39da9fb082510d995dbc25e5abaf",
+    "include/epanet2_enums.h": "c0479cbf54ba0400c1286c67cc20a8b4b487eb756d0f41a7f69ea54bff0d9065",
+    "src/enumstxt.h": "a2c4361beb80fdafb076671812c444fa77e3b955f10ee6129544ea4982f8375b",
+    "src/epanet.c": "d1962ad503cbd732cee8f536b3233d24b083e3482ad573566cddcc66229e93aa",
+    "src/epanet2.c": "cf1b2682defd4d94df179c458caa14d3ac9aa06b7d6a88b4ee01754fec9f13bd",
+    "src/errors.dat": "982ce73f88df67294a4a60af9754209d40b20989e9eb71781ce1e1f41f3d9bdb",
+    "src/funcs.h": "28e339e05b53262e427d6211b566867025ba35a671f2ec6e67c565c83447bf76",
+    "src/genmmd.c": "a8cd095f52db8864dac1b00dc97b3ddd72be92154f3325a1886411350f1248a1",
+    "src/hash.c": "837c4f328f3e9093b8585076d9236e593103cb28eb7e0710da3356f4f5583265",
+    "src/hash.h": "135a5ef492c26c9b8ad9a6de4e3fb365199fdaa2b5d91f2880974a72cd883fc9",
+    "src/hydcoeffs.c": "66ca5de7772cf0969f33011fbb49b3481826ba7f21fc39d9dbe949a73de19d2e",
+    "src/hydraul.c": "382e465b8947e115e307626db8a33f384e680f77925aa7d0f70d119db9e4d01b",
+    "src/hydsolver.c": "d7bd7063b02c3e7f641b8e6eed7032d864eb1887d33f442c219a0408c6a04bb6",
+    "src/hydstatus.c": "ca19cbbd07e737034f06646ffd039073879a2129d0e4f0da8db5b112feb35898",
+    "src/inpfile.c": "8d45c8c1e0f45d5eeec5804a077270c89551ebcec2131682e3a5148a204d186e",
+    "src/input1.c": "7488473ebec04cf0db2ac51554140f3957a760f5a1ffd7ada0279eecf64eac68",
+    "src/input2.c": "2e980c156213f54b7d4359138a2cf2ad36d6994b2d56b925cf036f9746b3f835",
+    "src/input3.c": "b4cb15f673aab39c266624f7489e2c5fc31f09dc91767ec3d1a9ff1a13f7e8a9",
+    "src/mempool.c": "a0a0beac232e019d3d9cb63899c94edfabf80bfdfad1ea589db65919ede7fedf",
+    "src/mempool.h": "2a67013932bd3781c4e8418bcedfaa2d4d065a4bddb03cd4b12163435819245b",
+    "src/outfile/CMakeLists.txt": "7b7c00376e00f575596dc5e71d2ab724bc53dfb0749cccb29382a13fbbcbe2ed",
+    "src/outfile/include/epanet_output.h": "8eb846b34e0963138d1ef09b5f88d59fd6f71e353e32683c892473ff2363710a",
+    "src/outfile/include/epanet_output_enums.h": "4e2baf02a7b906441093caa79a734d090ebca78f0d53a0533762e5f9b1f288d6",
+    "src/outfile/src/epanet_output.c": "e479d14772150ef9523e59029d4e94eda4a37eccc9651ddf265b78c1cc39e47f",
+    "src/outfile/src/messages.h": "a6aff7ff775c6ebacf7293f3b987e7072f981a4a76890fa0cc359ca3d505276c",
+    "src/output.c": "f55d5ee5ddaf2cc94ce23016b44a1066ab8df184225fb48a72047951110b66a6",
+    "src/project.c": "6ebd6aa363819945e579ae41d560533810c922029ef7db97870438ed7e0ee3b9",
+    "src/quality.c": "4e359293072c4727c764d705c14a70f508b1c9c88844b0d79e0ee174023146e7",
+    "src/qualreact.c": "a52680989447511d9d1f22c4f7513c4dd937114cd507b357d72058d2ad460feb",
+    "src/qualroute.c": "b98158bb5a194c80f66be04f01f8514a7909162051f0d45179a6503cd12b0434",
+    "src/report.c": "b0c12131b49b6450e278511d087afba4938b2f2ad7fbd00ff23db965e0be049d",
+    "src/rules.c": "0ca9f151d81d6323daecc6686c4959b9b24d4f6adb3c320b0e14f657812d7d57",
+    "src/smatrix.c": "df683ea9cc09526e5da2a00bd437d22dcd388dca39b4247d65546ac61bed130e",
+    "src/text.h": "db13203c2c49ca37274722e521877218905e17928a4b490d22de88f00d9b1895",
+    "src/types.h": "48d8395f36cd0e0699d02e0aa70850cda13c6120ce0f8eeaefbe16b5593e1bc2",
+    "src/util/cstr_helper.c": "dc5881fa824a49ed2ff6cb1a092aafdc83d0150d4fb23b89d5579ab86e97dbd7",
+    "src/util/cstr_helper.h": "b35c8447d50653c760ddd57ac4c9b1460d93c103a44c355d23838a105ef0aecb",
+    "src/util/errormanager.c": "62bd02ead2558cded9c3ffaee29845adf73e91f94905d4c5e9104f68363a8d65",
+    "src/util/errormanager.h": "35d3e9c5d7b0b9910a679da029387049c3402bcd2be7f173d4d2775021b00e6a",
+    "src/util/filemanager.c": "bdb814414e1a8ba9e2308fc6ffff515b2c341a74e8dd4ad48db5c245c87c2fc7",
+    "src/util/filemanager.h": "d58029d630bcd02b2cb3087ca4e0a3dd2d87a549387d2dd6fdeb19e1025de1b7"
+  },
+  "patches": [
+    {
+      "file": "patches/01-static-msvc.patch",
+      "sha256": "e8ec60572598122e09dbbbf25d2a4ee6d526d69ed1daa2acc90cbc1fe2b579a7"
+    },
+    {
+      "file": "patches/02-v22-accessors.patch",
+      "sha256": "2b3c03ccd758c208cd92046a101d2781d87845ef969f059623e35be798c4ad1b"
+    },
+    {
+      "file": "patches/03-sandbox.patch",
+      "sha256": "21e9dbfd09ad1fbda37689636ae27e39f605aaefd37722ccb36a08d735db1b0d"
+    },
+    {
+      "file": "patches/04-failed-opens-and-short-reads.patch",
+      "sha256": "d52db2d44c784aadabe6af0d346d2bb04169946b5cc144496c545a54d81ce64f"
+    }
+  ]
+}

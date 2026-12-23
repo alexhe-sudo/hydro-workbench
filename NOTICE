@@ -1,0 +1,16 @@
+hydro-workbench
+Copyright 2026 alex-sudo
+
+This product includes software developed by alex-sudo
+(https://github.com/alexhe-sudo/hydro-workbench).
+
+Third-party components included under native/:
+
+- EPANET 2.2 (OpenWaterAnalytics / USEPA)
+  Licensed under the MIT License.
+  See native/epanet/upstream/LICENSE and native/epanet/upstream/AUTHORS.
+
+- Stormwater Management Model (SWMM) 5.2.4 (USEPA)
+  Public Domain.
+  See native/swmm/upstream/README.md for the original Public Domain notice
+  and USEPA disclaimer.

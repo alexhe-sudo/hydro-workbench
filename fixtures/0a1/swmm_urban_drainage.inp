@@ -1,0 +1,77 @@
+[TITLE]
+;;Project Title/Notes
+某城区雨污分流排水管网 0A1 回归夹具（SWMM 5.2 / CMS）
+
+[OPTIONS]
+FLOW_UNITS           CMS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+ALLOW_PONDING        YES
+ROUTING_STEP         00:00:15
+REPORT_STEP          00:05:00
+THREADS              1
+
+[FILES]
+;;Interfacing Files
+USE RAINFALL         "data/2026 design rain.dat"
+SAVE HOTSTART        "outputs/hotstart final.hsf"
+
+[RAINGAGES]
+;;Name           Format    Interval SCF      Source
+RG1              INTENSITY 0:05     1.0      FILE "data/chicago_p5.dat" STA01 MM
+
+[SUBCATCHMENTS]
+;;Name           Rain Gage        Outlet           Area     %Imperv  Width    %Slope   CurbLen
+S1               RG1              MH1              2.50     65.0     120.0    0.5      0
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+MH1              10.00      3.00       0.0        0.0        100.0   ; 上游检查井
+MH2              9.20       3.00       0.0        0.0        100.0   ; 中游检查井
+MH3              9.50       3.20       0.0        0.0        50.0    ; 局部抬高，形成倒坡告警测试
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated
+OUT1             8.00       FREE                        NO
+
+[STORAGE]
+;;Name           Elev.    MaxDepth   InitDepth  Shape      Curve Name/Params
+ST1              8.80     3.50       0.0        FUNCTIONAL 120.0 0.0 0.0
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+C1               MH1              MH2              180.0      0.013      0.0        0.0        0.0        0.0  ; 正常顺坡圆管
+C2               MH2              MH3              120.0      0.013      0.0        0.0        0.0        0.0  ; 有意倒坡圆管
+C3               MH3              ST1              150.0      0.065      0.0        0.0        0.0        0.0  ; 非常规糙率（应报警告而非硬拦截）
+C4               ST1              OUT1             200.0      0.014      0.0        0.0        0.0        0.0  ; 矩形暗涵，严禁误升圆管径
+
+[XSECTIONS]
+;;Link           Shape        Geom1            Geom2      Geom3      Geom4      Barrels
+C1               CIRCULAR     0.60             0          0          0          1
+C2               CIRCULAR     0.80             0          0          0          1
+C3               CIRCULAR     1.00             0          0          0          1
+C4               RECT_CLOSED  1.50             2.00       0          0          1
+
+[LID_CONTROLS]
+;;Name           Type/Layer Parameters
+BIO1             BC
+BIO1             SURFACE    150.0  0.0  0.1  1.0  5
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+MH1              501000.0           3510000.0
+MH2              501180.0           3510000.0
+MH3              501300.0           3510000.0
+ST1              501450.0           3510000.0
+OUT1             501650.0           3510000.0
+
+[TAGS]
+Link             C1                 MAIN_STORM
+Link             C4                 CULVERT
+
+[X_LOCAL_NOTES]
+; 自定义扩展备注节，必须原样保留
+DRAINAGE_ZONE    EAST_01
+
+[END]

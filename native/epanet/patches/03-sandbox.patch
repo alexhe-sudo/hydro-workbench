@@ -1,0 +1,58 @@
+--- a/src/input3.c
++++ b/src/input3.c
+@@ -1605,8 +1605,7 @@
+     // Name of external report file
+     if (match(parser->Tok[0], w_FILE))
+     {
+-        strncpy(rpt->Rpt2Fname, parser->Tok[1], MAXFNAME);
+-        return 0;
++        return 201; // External report files are not staged.
+     }
+ 
+     // If get to here then return error condition
+@@ -1746,7 +1745,6 @@
+     Hydraul *hyd    = &pr->hydraul;
+     Quality *qual   = &pr->quality;
+     Parser  *parser = &pr->parser;
+-    Outfile *out    = &pr->outfile;
+ 
+     int choice;
+ 
+@@ -1796,11 +1794,7 @@
+     // HYDRUALICS USE/SAVE file option
+     else if (match(parser->Tok[0], w_HYDRAULIC))
+     {
+-        if (n < 2) return 0;
+-        else if (match(parser->Tok[1], w_USE))  out->Hydflag = USE;
+-        else if (match(parser->Tok[1], w_SAVE)) out->Hydflag = SAVE;
+-        else return setError(parser, 1, 213);
+-        strncpy(out->HydFname, parser->Tok[2], MAXFNAME);
++        return 201; // No external hydraulics reads or writes.
+     }
+ 
+     // Water QUALITY option
+--- a/src/project.c
++++ b/src/project.c
+@@ -1176,20 +1176,8 @@
+ {
+ #ifdef _WIN32
+ 
+-    char* name = NULL;
+-
+-    // --- use Windows _tempnam function to get a pointer to an
+-    //     unused file name that begins with "en"
+-    strcpy(fname, "");
+-    name = _tempnam(NULL, "en");
+-    if (name)
+-    {
+-        // --- copy the file name to fname
+-        if (strlen(name) < MAXFNAME) strncpy(fname, name, MAXFNAME);
+-
+-        // --- free the pointer returned by _tempnam
+-        free(name);
+-    }
++    // Atomically reserve scratch files inside this worker's private cwd.
++    if (!GetTempFileNameA(".", "en", 0, fname)) fname[0] = 0;
+     // --- for non-Windows systems:
+ #else
+     // --- use system function mkstemp() to create a temporary file name

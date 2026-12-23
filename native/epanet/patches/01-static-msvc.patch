@@ -1,0 +1,84 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -25,9 +25,11 @@
+ #   CMake is available at https://cmake.org/download/
+ #
+ 
+-cmake_minimum_required (VERSION 2.8.8)
++cmake_minimum_required (VERSION 3.15)
+ 
+-project(EPANET)
++project(EPANET LANGUAGES C)
++option(BUILD_SHARED_LIBS "Build shared libraries" ON)
++file(WRITE "${CMAKE_BINARY_DIR}/compiler.txt" "${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
+ 
+ # Append local dir to module search path
+ list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
+@@ -37,9 +39,9 @@
+ option(BUILD_COVERAGE "Build library for coverage" OFF)
+ 
+ 
+-IF (NOT BUILD_PY_LIB)
++IF (BUILD_SHARED_LIBS AND NOT BUILD_PY_LIB)
+   add_subdirectory(run)
+-ENDIF (NOT BUILD_PY_LIB)
++ENDIF()
+ add_subdirectory(src/outfile)
+ 
+ IF (BUILD_TESTS)
+@@ -77,8 +79,7 @@
+ ENDIF (APPLE)
+ 
+ IF (MSVC)
+-  set(CMAKE_C_FLAGS_RELEASE "/GL")
+-  add_definitions(-D_CRT_SECURE_NO_DEPRECATE -MT)
++  add_definitions(-D_CRT_SECURE_NO_DEPRECATE)
+ ENDIF (MSVC)
+ 
+ # configure file groups
+@@ -88,8 +89,12 @@
+ list(REMOVE_ITEM EPANET_LIB_ALL "src/epanet_py.c")
+ source_group("Library" FILES ${EPANET_LIB_ALL})
+ 
+-# the shared library
+-IF(MSVC AND "${CMAKE_VS_PLATFORM_NAME}" MATCHES "(Win32)")
++# Exclude the legacy singleton API from the static Worker.
++IF(NOT BUILD_SHARED_LIBS)
++  list(REMOVE_ITEM EPANET_SOURCES "src/epanet2.c")
++  add_library(epanet2 STATIC ${EPANET_SOURCES})
++  target_compile_definitions(epanet2 PUBLIC DLLEXPORT=)
++ELSEIF(MSVC AND "${CMAKE_VS_PLATFORM_NAME}" MATCHES "(Win32)")
+   message("   ************************************")
+   message("   Configuring with epanet2.def mapping")
+   message("   ************************************")
+@@ -97,6 +102,6 @@
+   set_source_files_properties(${PROJECT_SOURCE_DIR}/include/epanet2.def PROPERTIES_HEADER_FILE_ONLY TRUE)
+ ELSE(TRUE)
+   add_library(epanet2 SHARED ${EPANET_LIB_ALL})
+-ENDIF(MSVC AND "${CMAKE_VS_PLATFORM_NAME}" MATCHES "(Win32)")
++ENDIF()
+ 
+ target_include_directories(epanet2 PUBLIC ${PROJECT_SOURCE_DIR}/include)
+--- a/src/outfile/CMakeLists.txt
++++ b/src/outfile/CMakeLists.txt
+@@ -19,9 +19,9 @@
+ set(CMAKE_INCLUDE_CURRENT_DIR ON)
+ 
+ 
+-# Disable deprecation & link to multi-threaded static runtime library
++# Disable deprecation
+ IF (MSVC)
+-  add_definitions(-D_CRT_SECURE_NO_DEPRECATE -MT)
++  add_definitions(-D_CRT_SECURE_NO_DEPRECATE)
+ ENDIF (MSVC)
+ 
+ 
+@@ -33,7 +33,7 @@
+ 
+ 
+ # the binary output file API
+-add_library(epanet-output SHARED ${EPANET_OUT_SOURCES})
++add_library(epanet-output ${EPANET_OUT_SOURCES})
+ target_include_directories(epanet-output PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+                                                 ${CMAKE_CURRENT_SOURCE_DIR}/../)
+ 
