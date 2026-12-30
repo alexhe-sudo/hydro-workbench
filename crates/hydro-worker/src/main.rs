@@ -7,10 +7,15 @@ mod output;
 mod plan;
 #[path = "../../worker_protocol.rs"]
 mod protocol;
+mod result_chunks;
 mod swmm;
 
 use hydro_domain::facts::ExecutionStatus;
-use protocol::{Engine, Manifest, Request, Response, hash};
+use hydro_domain::output_plan::OutputMode;
+use hydro_domain::units::Ratio;
+use protocol::{
+    Engine, Manifest, RESULT_CHUNKS_FILENAME, RESULT_INDEX_FILENAME, Request, Response, hash,
+};
 use std::{
     env,
     fs::{self, File},
@@ -21,9 +26,21 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn write_json(name: &str, data: &impl serde::Serialize) -> Result<()> {
+    write_json_mode(name, data, true)
+}
+
+fn write_json_compact(name: &str, data: &impl serde::Serialize) -> Result<()> {
+    write_json_mode(name, data, false)
+}
+
+fn write_json_mode(name: &str, data: &impl serde::Serialize, pretty: bool) -> Result<()> {
     let tmp = format!("{name}.tmp");
-    let mut file = File::create_new(&tmp)?;
-    serde_json::to_writer_pretty(&mut file, data)?;
+    let mut file = std::io::BufWriter::with_capacity(256 * 1024, File::create_new(&tmp)?);
+    if pretty {
+        serde_json::to_writer_pretty(&mut file, data)?;
+    } else {
+        serde_json::to_writer(&mut file, data)?;
+    }
     file.flush()?;
     drop(file);
     if Path::new(name).symlink_metadata().is_ok() {
@@ -100,19 +117,50 @@ fn solve(path: &Path) -> Result<()> {
         request.output_plan,
         request.max_output_bytes,
     )?;
+    let write_chunks = output_plan.mode != OutputMode::Summary;
+    let model_hash = request
+        .source_model_hash
+        .clone()
+        .unwrap_or_else(|| materialized_model_hash.clone());
     let mut threads_requested = None;
     let mut threads_effective = None;
-    let (tag, version, commit, compiler, options, adapter, header) = match request.engine {
+    let (
+        tag,
+        version,
+        commit,
+        compiler,
+        options,
+        adapter,
+        header,
+        has_result_chunks,
+        result_chunks_bytes,
+        result_index_blake3,
+    ) = match request.engine {
         Engine::Epanet => {
             if request.threads.is_some() {
                 return Err("threads only applies to SWMM".into());
             }
-            let (facts, header) =
-                epanet::solve(c"model.inp", c"model.rpt", c"model.out", request.pda)?;
-            if f64::from(facts.report_step_seconds) != output_plan.report_interval.0 {
+            let specific_gravity = doc
+                .rows("OPTIONS")
+                .filter(|r| r.is(0, "SPECIFIC") && r.is(1, "GRAVITY"))
+                .last()
+                .and_then(|r| r.field(2))
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map_or(Ratio(1.0), Ratio);
+            let solved = epanet::solve(
+                c"model.inp",
+                c"model.rpt",
+                c"model.out",
+                request.pda,
+                specific_gravity,
+                &model_hash,
+                write_chunks,
+            )?;
+            if f64::from(solved.facts.report_step_seconds) != output_plan.report_interval.0 {
                 return Err("EPANET report step mismatch".into());
             }
-            write_json("facts.json", &facts)?;
+            write_json_compact("facts.json", &solved.facts)?;
             (
                 env!("EP_TAG"),
                 ffi::version()?,
@@ -120,7 +168,10 @@ fn solve(path: &Path) -> Result<()> {
                 env!("EP_COMPILER"),
                 env!("EP_OPTIONS"),
                 "OWA v2.2 ENR / half-open series + last value",
-                header,
+                solved.header,
+                solved.has_chunks,
+                solved.chunks_bytes,
+                solved.index_blake3,
             )
         }
         Engine::Swmm => {
@@ -128,13 +179,13 @@ fn solve(path: &Path) -> Result<()> {
                 return Err("pda only applies to EPANET".into());
             }
             let threads = request.threads.unwrap_or(1);
-            let (facts, header) = swmm::solve(threads)?;
-            if f64::from(facts.report_step_seconds) != output_plan.report_interval.0 {
+            let solved = swmm::solve(threads, &model_hash, write_chunks)?;
+            if f64::from(solved.facts.report_step_seconds) != output_plan.report_interval.0 {
                 return Err("SWMM report step mismatch".into());
             }
             threads_requested = Some(threads);
-            threads_effective = Some(facts.threads_effective);
-            write_json("facts.json", &facts)?;
+            threads_effective = Some(solved.facts.threads_effective);
+            write_json_compact("facts.json", &solved.facts)?;
             (
                 env!("SWMM_TAG"),
                 ffi::swmm::version(),
@@ -142,7 +193,10 @@ fn solve(path: &Path) -> Result<()> {
                 env!("SWMM_COMPILER"),
                 env!("SWMM_OPTIONS"),
                 "USEPA v5.2.4 SMO / ID-mapped half-open series",
-                header,
+                solved.header,
+                solved.has_chunks,
+                solved.chunks_bytes,
+                solved.index_blake3,
             )
         }
     };
@@ -160,9 +214,7 @@ fn solve(path: &Path) -> Result<()> {
         build_options: serde_json::from_str(options)?,
         output_format_adapter: adapter.into(),
         output_header_version: header,
-        model_hash: request
-            .source_model_hash
-            .unwrap_or_else(|| materialized_model_hash.clone()),
+        model_hash,
         materialized_model_hash,
         external_dependencies: request.external_dependencies,
         raw_output_preserved: output_plan.preserve_raw_output,
@@ -173,6 +225,9 @@ fn solve(path: &Path) -> Result<()> {
         threads_effective,
         pda: request.pda,
         simulation_key: String::new(),
+        has_result_chunks,
+        result_chunks_bytes,
+        result_index_blake3,
     };
     manifest.simulation_key = manifest.key()?;
     write_json("manifest.json", &manifest)
@@ -232,6 +287,8 @@ fn run() -> Result<()> {
                 "facts.json",
                 "manifest.json",
                 "response.json",
+                RESULT_INDEX_FILENAME,
+                RESULT_CHUNKS_FILENAME,
             ]
             .iter()
             .any(|p| Path::new(p).symlink_metadata().is_ok())

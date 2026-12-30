@@ -68,6 +68,19 @@ pub fn run_epanet_cancellable(
     timeout: Duration,
     cancel: Option<&AtomicBool>,
 ) -> io::Result<Run> {
+    run_epanet_cancellable_with_budget(worker, root, source, pda, None, timeout, cancel)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_epanet_cancellable_with_budget(
+    worker: &Path,
+    root: &Path,
+    source: &Path,
+    pda: Option<PdaConfig>,
+    max_output_bytes: Option<u64>,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<Run> {
     scenario::run_cancellable(
         worker,
         root,
@@ -75,6 +88,7 @@ pub fn run_epanet_cancellable(
         Request {
             engine: Engine::Epanet,
             pda,
+            max_output_bytes,
             ..Default::default()
         },
         timeout,

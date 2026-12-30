@@ -2,6 +2,7 @@
 import { ref, computed } from "vue";
 import {
   FolderPlus,
+  Layers,
   Play,
   SlidersHorizontal,
   GitCompare,
@@ -9,6 +10,8 @@ import {
   Loader2,
   ChevronDown,
   AlertTriangle,
+  Sparkles,
+  RefreshCw,
 } from "lucide-vue-next";
 import {
   workbenchState,
@@ -16,12 +19,17 @@ import {
   activeTreeNode,
   selectProject,
   runActiveScenario,
+  cancelCurrentRun,
   loadReportPreview,
+  manualSyncEvents,
 } from "../stores/workbench";
 import { scenarioTypeZh } from "../types/hydro";
+import { openImportWizard } from "../stores/importWizard";
 
 const showRunConfig = ref(false);
-const isEpanet = computed(() => workbenchState.networkView?.engine === "epanet");
+const isEpanet = computed(
+  () => (workbenchState.networkMeta?.engine ?? workbenchState.networkView?.engine) === "epanet"
+);
 const canRun = computed(() => Boolean(workbenchState.activeScenarioId) && !workbenchState.busy.running);
 const canExport = computed(
   () =>
@@ -35,11 +43,20 @@ async function onProjectChange(ev: Event): Promise<void> {
 }
 
 function toggleComparisonDrawer(): void {
-  if (workbenchState.bottomOpen && workbenchState.bottomTab === "comparison") {
+  if (workbenchState.bottomOpen && ["comparison", "calibration"].includes(workbenchState.bottomTab)) {
     workbenchState.bottomOpen = false;
   } else {
     workbenchState.bottomOpen = true;
-    workbenchState.bottomTab = "comparison";
+    if (workbenchState.bottomTab !== "calibration") workbenchState.bottomTab = "comparison";
+  }
+}
+
+function toggleParetoDrawer(): void {
+  if (workbenchState.bottomOpen && workbenchState.bottomTab === "pareto") {
+    workbenchState.bottomOpen = false;
+  } else {
+    workbenchState.bottomOpen = true;
+    workbenchState.bottomTab = "pareto";
   }
 }
 
@@ -87,15 +104,30 @@ async function openReportPreviewAndModal(): Promise<void> {
           <FolderPlus :size="14" />
           导入 .inp
         </button>
+
+        <button
+          class="btn"
+          title="从 DXF / Excel / CSV / GeoJSON 多源底图清洗建网或既有项目重导入"
+          @click="
+            openImportWizard({
+              projectId: workbenchState.activeProjectId,
+              baseScenarioId: workbenchState.activeScenarioId,
+              targetEngine: isEpanet ? 'Epanet' : 'Swmm',
+            })
+          "
+        >
+          <Layers :size="14" />
+          底图清洗导入
+        </button>
       </div>
 
-      <div v-if="activeTreeNode && workbenchState.networkView" class="scenario-chip">
+      <div v-if="activeTreeNode && (workbenchState.networkMeta || workbenchState.networkView)" class="scenario-chip">
         <span class="chip-tag" :class="isEpanet ? 'epanet' : 'swmm'">
           {{ isEpanet ? "EPANET 2.2" : "SWMM 5.2" }}
         </span>
         <span class="chip-name">{{ activeTreeNode.scenario.name }}</span>
         <span class="chip-meta">
-          {{ scenarioTypeZh(activeTreeNode.scenario.scenario_type) }} · {{ workbenchState.networkView.flow_unit }}
+          {{ scenarioTypeZh(activeTreeNode.scenario.scenario_type) }} · {{ workbenchState.networkMeta?.flow_unit ?? workbenchState.networkView?.flow_unit }}
         </span>
       </div>
     </div>
@@ -111,7 +143,18 @@ async function openReportPreviewAndModal(): Promise<void> {
       </div>
 
       <div class="run-group">
-        <button class="btn btn-primary" :disabled="!canRun" @click="runActiveScenario">
+        <button
+          v-if="workbenchState.busy.pendingRun &&
+            workbenchState.busy.pendingRun.scenarioId === workbenchState.activeScenarioId &&
+            workbenchState.busy.pendingRun.projectId === workbenchState.activeProjectId"
+          class="btn"
+          :disabled="workbenchState.busy.pendingRun.cancelling"
+          @click="cancelCurrentRun"
+        >
+          <Loader2 :size="14" class="spin" />
+          {{ workbenchState.busy.pendingRun.cancelling ? "正在取消…" : "取消求解" }}
+        </button>
+        <button v-else class="btn btn-primary" :disabled="!canRun" @click="runActiveScenario">
           <Loader2 v-if="workbenchState.busy.running" :size="14" class="spin" />
           <Play v-else :size="14" />
           {{ workbenchState.busy.running ? "Worker 求解中..." : "运行求解" }}
@@ -130,6 +173,15 @@ async function openReportPreviewAndModal(): Promise<void> {
             <span>求解与模型能力边界配置</span>
             <button class="btn btn-sm btn-ghost" @click="showRunConfig = false">关闭</button>
           </div>
+          <label class="popover-section">
+            <span class="field-label">本次求解时限（提交后恢复默认）</span>
+            <select v-model="workbenchState.runConfig.timeoutSeconds" class="select" :disabled="workbenchState.busy.running">
+              <option :value="null">默认 · 2 分钟</option>
+              <option :value="300">5 分钟</option>
+              <option :value="600">10 分钟</option>
+              <option :value="900">15 分钟</option>
+            </select>
+          </label>
           <p class="popover-hint">
             为防止虚假 PASS，请如实勾选模型实际具备的能力；未勾选时对应国标条文将明确判定为 <b>UNKNOWN</b> 或 <b>N/A</b>。
           </p>
@@ -217,24 +269,48 @@ async function openReportPreviewAndModal(): Promise<void> {
       </div>
 
       <button
+        v-if="workbenchState.serverStatus"
+        class="server-pill mono"
+        :class="workbenchState.serverStatus.connected ? 'online' : 'offline'"
+        :title="`独立主服务 ${workbenchState.serverStatus.listen_addr} (PID ${workbenchState.serverStatus.pid}) · 点击手动补拉持久化事件`"
+        :disabled="workbenchState.busy.syncingEvents"
+        @click="manualSyncEvents"
+      >
+        <span class="srv-dot" />
+        <span>主服务 #{{ workbenchState.lastEventId }}</span>
+        <RefreshCw :size="11" :class="{ spin: workbenchState.busy.syncingEvents }" />
+      </button>
+
+      <button
         class="btn"
-        :class="{ 'btn-active-soft': workbenchState.bottomOpen && workbenchState.bottomTab === 'comparison' }"
+        :class="{ 'btn-active-soft': workbenchState.bottomOpen && workbenchState.bottomTab === 'pareto' }"
+        :disabled="!workbenchState.activeScenarioId"
+        title="启动确定性批量寻优与多目标帕累托前沿筛选"
+        @click="toggleParetoDrawer"
+      >
+        <Sparkles :size="14" />
+        帕累托寻优
+      </button>
+
+      <button
+        class="btn"
+        :class="{ 'btn-active-soft': workbenchState.bottomOpen && ['comparison', 'calibration'].includes(workbenchState.bottomTab) }"
         :disabled="!activeProject"
         @click="toggleComparisonDrawer"
       >
         <GitCompare :size="14" />
-        工况对比与图表
+        对比与校准
         <ChevronDown :size="13" :style="{ transform: workbenchState.bottomOpen ? 'rotate(180deg)' : 'none' }" />
       </button>
 
       <button
         class="btn btn-teal"
         :disabled="!canExport"
-        :title="canExport ? '预览并导出可编辑 Word 计算书 (.docx)' : '请先完成当前工况的有效求解后再导出计算书'"
+        :title="canExport ? '预览并导出 Word 或 PDF 计算书' : '请先完成当前工况的有效求解后再导出计算书'"
         @click="openReportPreviewAndModal"
       >
         <FileText :size="14" />
-        导出 Word 计算书
+        导出计算书
       </button>
     </div>
   </header>
@@ -252,6 +328,39 @@ async function openReportPreviewAndModal(): Promise<void> {
   gap: 10px;
   flex-shrink: 0;
   z-index: 30;
+}
+
+.server-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.server-pill.online {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.server-pill.offline {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.srv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: currentColor;
 }
 
 .topbar-left,
@@ -304,6 +413,13 @@ async function openReportPreviewAndModal(): Promise<void> {
   width: 210px;
   height: 30px;
   font-weight: 500;
+}
+
+.topbar-right { flex-shrink: 0; min-width: max-content; }
+@media (max-width: 1390px) {
+  .brand-text, .scenario-chip { display: none; }
+  .project-select { width: 160px; }
+  .topbar .btn { padding-inline: 7px; }
 }
 
 .scenario-chip {
@@ -378,6 +494,8 @@ async function openReportPreviewAndModal(): Promise<void> {
 }
 
 .run-popover {
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
   position: absolute;
   top: 38px;
   right: 0;

@@ -1,0 +1,5 @@
+clause_uid	value_key	value_text	unit	value_kind	page_id	source_page	note
+SYN-NOTES-VALUES	limit_value	0.75	h/D	normative_limit	SYN-P3	SYN-P3	合成数值取值
+SYN-NOTES-VALUES	table_note_text	合成表注：表注仅提示适用条件，不是数值取值。		table_note	SYN-P3	SYN-P3	合成附注
+SYN-NOTES-VALUES	explanation_text	合成条文说明：说明文字不是规范正文取值。		explanation	SYN-P3	SYN-P3	合成说明
+SYN-LOCAL-003	local_limit	0.55	h/D	local_difference	SYN-P4	SYN-P4	合成地方差异提示，不替代国家标准。

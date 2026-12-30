@@ -1,0 +1,121 @@
+--- /dev/null
++++ b/src/solver/hw_report_view.c
+@@ -0,0 +1,40 @@
++// Temporary read-only view of the worker's own binary output. SWMM runs
++// one project at a time. Mapping failure leaves the native stdio path intact.
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <io.h>
++#include <stdio.h>
++#include <string.h>
++
++static const unsigned char *view;
++static size_t bytes;
++
++void hw_report_begin(FILE *file)
++{
++    HANDLE handle, mapping;
++    LARGE_INTEGER length;
++    if (!file || view || fflush(file)) return;
++    handle = (HANDLE)_get_osfhandle(_fileno(file));
++    if (handle == INVALID_HANDLE_VALUE || !GetFileSizeEx(handle, &length) ||
++        length.QuadPart <= 0) return;
++    mapping = CreateFileMappingW(handle, NULL, PAGE_READONLY, 0, 0, NULL);
++    if (!mapping) return;
++    view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
++    CloseHandle(mapping);
++    if (view) bytes = (size_t)length.QuadPart;
++}
++
++int hw_report_copy(__int64 pos, void *dest, size_t n)
++{
++    if (!view || pos < 0 || (size_t)pos > bytes || n > bytes - (size_t)pos)
++        return 0;
++    memcpy(dest, view + (size_t)pos, n);
++    return 1;
++}
++
++void hw_report_end(void)
++{
++    if (view) UnmapViewOfFile(view);
++    view = NULL;
++    bytes = 0;
++}
+--- a/src/solver/output.c
++++ b/src/solver/output.c
+@@ -696,6 +696,8 @@
+ 
+ //=============================================================================
+ 
++int hw_report_copy(F_OFF pos, void *dest, size_t n);
++
+ void output_readDateTime(long period, DateTime* days)
+ //
+ //  Input:   period = index of reporting time period
+@@ -706,6 +708,7 @@
+ {
+     F_OFF p = period;
+     F_OFF bytePos = OutputStartPos + (p-1)*BytesPerPeriod;
++    if (hw_report_copy(bytePos, days, sizeof(REAL8))) return;
+     F_SEEK(Fout.file, bytePos, SEEK_SET);
+     *days = NO_DATE;
+     fread(days, sizeof(REAL8), 1, Fout.file);
+@@ -726,6 +729,7 @@
+     F_OFF p = period;
+     F_OFF bytePos = OutputStartPos + (p-1)*BytesPerPeriod +
+         sizeof(REAL8) + (F_OFF)offset * sizeof(REAL4);
++    if (hw_report_copy(bytePos, SubcatchResults, sizeof(REAL4) * NumSubcatchVars)) return;
+     F_SEEK(Fout.file, bytePos, SEEK_SET);
+     fread(SubcatchResults, sizeof(REAL4), NumSubcatchVars, Fout.file);
+ }
+@@ -744,6 +748,7 @@
+     F_OFF p = period;
+     F_OFF bytePos = OutputStartPos + (p-1)*BytesPerPeriod +
+         sizeof(REAL8) + (F_OFF)offset * sizeof(REAL4);
++    if (hw_report_copy(bytePos, NodeResults, sizeof(REAL4) * NumNodeVars)) return;
+     F_SEEK(Fout.file, bytePos, SEEK_SET);
+     fread(NodeResults, sizeof(REAL4), NumNodeVars, Fout.file);
+ }
+@@ -762,6 +767,7 @@
+     F_OFF p = period;
+     F_OFF bytePos = OutputStartPos + (p-1)*BytesPerPeriod +
+         sizeof(REAL8) + (F_OFF)offset * sizeof(REAL4);
++    if (hw_report_copy(bytePos, LinkResults, sizeof(REAL4) * NumLinkVars)) return;
+     F_SEEK(Fout.file, bytePos, SEEK_SET);
+     fread(LinkResults, sizeof(REAL4), NumLinkVars, Fout.file);
+     fread(SysResults, sizeof(REAL4), MAX_SYS_RESULTS, Fout.file);
+--- a/src/solver/report.c
++++ b/src/solver/report.c
+@@ -1110,6 +1110,9 @@
+ //      SIMULATION RESULTS REPORTING
+ //=============================================================================
+ 
++void hw_report_begin(FILE *file);
++void hw_report_end(void);
++
+ void report_writeReport()
+ //
+ //  Input:   none
+@@ -1119,15 +1122,19 @@
+ {
+     if ( ErrorCode ) return;
+     if ( Nperiods == 0 ) return;
++    hw_report_begin(Frpt.file ? Fout.file : NULL);
+     if ( RptFlags.subcatchments != NONE
+          && ( IgnoreRainfall == FALSE ||
+               IgnoreSnowmelt == FALSE ||
+               IgnoreGwater == FALSE)
+        ) report_Subcatchments();
+ 
+-    if ( IgnoreRouting == TRUE && IgnoreQuality == TRUE ) return;
+-    if ( RptFlags.nodes != NONE ) report_Nodes();
+-    if ( RptFlags.links != NONE ) report_Links();
++    if ( IgnoreRouting != TRUE || IgnoreQuality != TRUE )
++    {
++        if ( RptFlags.nodes != NONE ) report_Nodes();
++        if ( RptFlags.links != NONE ) report_Links();
++    }
++    hw_report_end();
+ }
+ 
+ //=============================================================================

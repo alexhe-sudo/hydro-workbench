@@ -1,0 +1,11 @@
+﻿clause_uid	key	value
+SYN-PARTIAL-OLD	region	合成历史区
+SYN-PARTIAL-NEW	discipline	Drainage
+SYN-PARTIAL-NEW	scenario_type	DrainageCheck
+SYN-NOTES-VALUES	discipline	Drainage
+SYN-NOTES-VALUES	scenario_type	DrainageCheck
+SYN-LOCAL-003	jurisdiction	Local
+SYN-LOCAL-003	region	上海
+SYN-LOCAL-003	region	Shanghai
+SYN-LOCAL-003	discipline	Drainage
+SYN-LOCAL-003	scenario_type	DrainageCheck

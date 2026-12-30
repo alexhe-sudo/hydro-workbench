@@ -1,0 +1,2 @@
+formula_id	clause_uid	expression	expected	tolerance	variables	unit	page_id	note
+syn-f1	SYN-NOTES-VALUES	value * 100	75	1e-9	"{""value"": 0.75}"	%	SYN-P3	合成公式校对

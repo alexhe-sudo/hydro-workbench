@@ -1,0 +1,70 @@
+{
+  "local_engineering_default": {
+    "horizontal": {
+      "kind": "local_engineering"
+    },
+    "axis_order": "east_north",
+    "horizontal_unit": "meters",
+    "vertical_datum": null,
+    "vertical_unit": "meters",
+    "control_points": [],
+    "max_allowed_rmse_m": 0.5,
+    "similarity_transform": null
+  },
+  "surveying_north_east_with_control_points": {
+    "horizontal": {
+      "kind": "local_engineering"
+    },
+    "axis_order": "north_east",
+    "horizontal_unit": "millimeters",
+    "vertical_datum": "1985国家高程基准",
+    "vertical_unit": "meters",
+    "control_points": [
+      {
+        "label": "CP-1",
+        "source_x": 0,
+        "source_y": 0,
+        "target_x_m": 100,
+        "target_y_m": 200
+      },
+      {
+        "label": "CP-2",
+        "source_x": 100,
+        "source_y": 0,
+        "target_x_m": 200,
+        "target_y_m": 200
+      }
+    ],
+    "max_allowed_rmse_m": 0.5,
+    "similarity_transform": null
+  },
+  "geographic_cgcs2000": {
+    "horizontal": {
+      "kind": "geographic",
+      "epsg": 4490
+    },
+    "axis_order": "east_north",
+    "horizontal_unit": "meters",
+    "vertical_datum": null,
+    "vertical_unit": "meters",
+    "control_points": [],
+    "max_allowed_rmse_m": 0.5,
+    "similarity_transform": null
+  },
+  "projected_cgcs2000_3deg": {
+    "horizontal": {
+      "kind": "projected",
+      "epsg": 4526,
+      "central_meridian_deg": 114,
+      "false_easting_m": 38500000,
+      "zone_width_deg": 3
+    },
+    "axis_order": "east_north",
+    "horizontal_unit": "meters",
+    "vertical_datum": null,
+    "vertical_unit": "meters",
+    "control_points": [],
+    "max_allowed_rmse_m": 0.5,
+    "similarity_transform": null
+  }
+}

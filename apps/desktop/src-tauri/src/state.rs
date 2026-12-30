@@ -1,8 +1,7 @@
 use hydro_domain::catalog::{HDPE, K9, PE100, PipeCatalog, PipeSpecification, RC_II};
 use hydro_domain::cost::PriceBook;
 use hydro_domain::rules::RuleSet;
-use hydro_host::application::WorkspaceService;
-use hydro_host::server::{ServerError, WorkspaceLock};
+use hydro_host::client::HydroServerClient;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,8 +43,7 @@ pub struct BootstrapInfo {
 }
 
 pub struct AppState {
-    pub service: WorkspaceService,
-    _workspace_lock: WorkspaceLock,
+    pub client: Arc<HydroServerClient>,
     pub repo_root: PathBuf,
     pub workspace_root: PathBuf,
     pub worker_path: PathBuf,
@@ -59,29 +57,12 @@ impl AppState {
     pub fn initialize() -> Result<Arc<Self>, String> {
         let repo_root = resolve_repo_root()?;
         let worker_path = resolve_worker_path(&repo_root);
+        let server_path = resolve_server_path(&repo_root)?;
         let workspace_root = resolve_workspace_root(&repo_root)?;
         hydro_host::storage::validate_canonical_safe_path(&workspace_root)
             .map_err(|e| format!("工作区路径不安全 {}: {e}", workspace_root.display()))?;
         fs::create_dir_all(&workspace_root)
             .map_err(|e| format!("无法创建工作区目录 {}: {e}", workspace_root.display()))?;
-        let lock_root = fs::canonicalize(&workspace_root)
-            .map_err(|e| format!("无法解析工作区真实路径 {}: {e}", workspace_root.display()))?;
-        let workspace_lock = match WorkspaceLock::acquire(&lock_root) {
-            Ok(lock) => lock,
-            Err(ServerError::AlreadyRunning(lock_path)) => {
-                return Err(format!(
-                    "工作区正在被主服务或其他 Hydro-Workbench 实例占用，无法同时打开 {}；请关闭占用该工作区的程序后重试（锁文件：{}）",
-                    workspace_root.display(),
-                    lock_path.display()
-                ));
-            }
-            Err(error) => {
-                return Err(format!(
-                    "无法获取工作区独占锁 {}: {error}",
-                    workspace_root.display()
-                ));
-            }
-        };
 
         let rules_path = repo_root
             .join("templates")
@@ -106,12 +87,17 @@ impl AppState {
             .join("reports")
             .join("hydro-calc-book-template.docx");
 
-        let service = WorkspaceService::open(&workspace_root, worker_path.clone())
-            .map_err(|e| format!("初始化 WorkspaceService 失败: {e}"))?;
+        let (client, _spawned) =
+            HydroServerClient::connect_or_spawn(&workspace_root, &server_path, &worker_path)
+                .map_err(|e| {
+                    format!(
+                        "无法连接或启动独立主服务 hydro-server（{}）: {e}",
+                        server_path.display()
+                    )
+                })?;
 
         Ok(Arc::new(Self {
-            service,
-            _workspace_lock: workspace_lock,
+            client: Arc::new(client),
             repo_root,
             workspace_root,
             worker_path,
@@ -286,6 +272,41 @@ fn resolve_worker_path(repo_root: &Path) -> PathBuf {
         return fallback;
     }
     primary
+}
+
+fn resolve_server_path(repo_root: &Path) -> Result<PathBuf, String> {
+    let server_bin = format!("hydro-server{}", std::env::consts::EXE_SUFFIX);
+    if let Ok(env_server) = std::env::var("HYDRO_SERVER_PATH") {
+        let p = PathBuf::from(env_server);
+        if hydro_host::storage::validate_canonical_safe_path(&p).is_ok() && p.is_file() {
+            return Ok(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join(&server_bin);
+        if sibling.is_file() {
+            return Ok(sibling);
+        }
+    }
+    let debug_bin = repo_root.join("target").join("debug").join(&server_bin);
+    let release_bin = repo_root.join("target").join("release").join(&server_bin);
+    let (primary, fallback) = if cfg!(debug_assertions) {
+        (debug_bin, release_bin)
+    } else {
+        (release_bin, debug_bin)
+    };
+    if primary.is_file() {
+        return Ok(primary);
+    }
+    if fallback.is_file() {
+        return Ok(fallback);
+    }
+    Err(format!(
+        "未找到独立主服务可执行文件：{}。请先执行 cargo build -p hydro-host。",
+        primary.display()
+    ))
 }
 
 fn resolve_workspace_root(repo_root: &Path) -> Result<PathBuf, String> {

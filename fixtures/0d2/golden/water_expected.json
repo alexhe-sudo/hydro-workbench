@@ -1,0 +1,8 @@
+{
+  "fixture": "water-network",
+  "dxf_entity_count": 10,
+  "xlsx_sheets": ["Nodes", "Meta"],
+  "xlsx_node_rows": 4,
+  "csv_pipe_rows": 3,
+  "has_polyline_intermediate_vertices": true
+}

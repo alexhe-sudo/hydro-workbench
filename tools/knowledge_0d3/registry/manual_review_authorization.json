@@ -1,0 +1,5 @@
+{
+  "authorization_version": "0d4-1",
+  "description": "默认独立人工审核授权清单为空（关闭状态）。仓内没有真实授权材料，任何来源都不得仅凭登记表自填 Authorized/Verified 或重算元数据哈希获得正式引用资格。测试仅可使用独立临时 SYN 测试资料及单独的测试授权清单。",
+  "entries": []
+}

@@ -3,10 +3,12 @@ pub mod catalog;
 pub mod cost;
 pub mod evaluation;
 pub mod facts;
+pub mod hydrograph;
 pub mod inp;
 pub mod model;
 pub mod output_plan;
 pub mod patch;
+pub mod project_evidence;
 pub mod report;
 pub mod rules;
 pub mod units;
@@ -51,6 +53,30 @@ pub fn phase_0b_schemas() -> std::collections::BTreeMap<&'static str, schemars::
         ("CostEstimate", schema_for!(cost::CostEstimate)),
         ("CostComparison", schema_for!(cost::CostComparison)),
         ("ReportViewModel", schema_for!(report::ReportViewModel)),
+    ])
+}
+
+/// 0D 新增 HydroGraph IR 契约的独立 Schema 导出，不改变既有 `domain_schemas()` 的 8 份输出。
+pub fn phase_0d_schemas() -> std::collections::BTreeMap<&'static str, schemars::Schema> {
+    use schemars::schema_for;
+    std::collections::BTreeMap::from([
+        (
+            "HydroGraphSnapshot",
+            schema_for!(hydrograph::HydroGraphSnapshot),
+        ),
+        ("RawLayer", schema_for!(hydrograph::RawLayer)),
+        ("SemanticLayer", schema_for!(hydrograph::SemanticLayer)),
+        ("TopologyGraph", schema_for!(hydrograph::TopologyGraph)),
+        ("CrsDefinition", schema_for!(hydrograph::CrsDefinition)),
+        ("GraphIssue", schema_for!(hydrograph::GraphIssue)),
+        ("RepairAction", schema_for!(hydrograph::RepairAction)),
+        ("RepairPreview", schema_for!(hydrograph::RepairPreview)),
+        ("ObjectRemap", schema_for!(hydrograph::ObjectRemap)),
+        (
+            "DependencyImpact",
+            schema_for!(hydrograph::DependencyImpact),
+        ),
+        ("ExportPlan", schema_for!(hydrograph::ExportPlan)),
     ])
 }
 

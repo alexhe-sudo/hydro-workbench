@@ -4,7 +4,6 @@ use super::Handle;
 use crate::Result;
 use std::{
     ffi::{c_char, c_int, c_void},
-    ops::Range,
     ptr::null_mut,
 };
 
@@ -23,6 +22,15 @@ unsafe extern "C" {
         p: *mut *mut c_char,
         n: *mut c_int,
     ) -> c_int;
+    fn hw_smo_block(
+        h: Handle,
+        period: c_int,
+        links: c_int,
+        first: c_int,
+        dest: *mut f32,
+        length: c_int,
+    ) -> c_int;
+    #[cfg(test)]
     fn SMO_getNodeSeries(
         h: Handle,
         i: c_int,
@@ -32,6 +40,7 @@ unsafe extern "C" {
         p: *mut *mut f32,
         n: *mut c_int,
     ) -> c_int;
+    #[cfg(test)]
     fn SMO_getLinkSeries(
         h: Handle,
         i: c_int,
@@ -77,6 +86,7 @@ impl Drop for File {
 }
 pub struct Reader {
     file: File,
+    pollutants: usize,
     pub version: i32,
     pub periods: usize,
     pub step: i32,
@@ -98,6 +108,7 @@ fn names(h: Handle, kind: i32, count: i32) -> Result<Vec<String>> {
         })
         .collect()
 }
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub enum Variable {
     Depth,
@@ -130,6 +141,7 @@ impl Reader {
         }
         Ok(Self {
             file,
+            pollutants: counts[4] as usize,
             version,
             periods: periods as usize,
             step,
@@ -146,7 +158,54 @@ impl Reader {
         }
         Ok(seconds.round())
     }
-    pub fn series(&self, index: usize, var: Variable, range: Range<usize>) -> Result<Vec<f32>> {
+    // Cap scratch space at 256 KiB, even for files with many pollutants.
+    // Only the first 6 node or 5 link fields are hydraulic results.
+    pub fn visit_frame(
+        &self,
+        period: usize,
+        links: bool,
+        scratch: &mut Vec<f32>,
+        mut visit: impl FnMut(usize, &[f32]) -> Result<()>,
+    ) -> Result<()> {
+        if period >= self.periods {
+            return Err("SMO period out of bounds".into());
+        }
+        let (count, width) = if links {
+            (self.links.len(), 5)
+        } else {
+            (self.nodes.len(), 6)
+        };
+        let stride = width + self.pollutants;
+        let batch = (65536 / stride).max(1);
+        for first in (0..count).step_by(batch) {
+            let n = (count - first).min(batch);
+            let len = (n - 1) * stride + width;
+            scratch.resize(len, 0.);
+            // SAFETY: the live handle owns the file. The C helper reads exactly
+            // len floats into the initialized slice or returns an error.
+            check(unsafe {
+                hw_smo_block(
+                    self.file.0,
+                    period.try_into()?,
+                    links.into(),
+                    first.try_into()?,
+                    scratch.as_mut_ptr(),
+                    len.try_into()?,
+                )
+            })?;
+            for (j, row) in scratch.chunks(stride).enumerate() {
+                visit(first + j, &row[..width])?;
+            }
+        }
+        Ok(())
+    }
+    #[cfg(test)]
+    pub fn series(
+        &self,
+        index: usize,
+        var: Variable,
+        range: std::ops::Range<usize>,
+    ) -> Result<Vec<f32>> {
         use Variable::*;
         let (node, key) = match var {
             Depth => (true, 0),

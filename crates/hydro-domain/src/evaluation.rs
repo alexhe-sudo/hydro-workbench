@@ -6,7 +6,7 @@ use crate::facts::{
 use crate::model::DemandModel;
 use crate::rules::{
     ComparisonOperator, Discipline, Jurisdiction, ModelCapability, RuleDefinition,
-    RuleOutcomeStatus, RuleSet, RuleSeverity, ScenarioType,
+    RuleOutcomeStatus, RuleSet, RuleSeverity, RuleSourceCategory, ScenarioType, VerificationStatus,
 };
 use crate::units::{DiameterMm, FlowM3S};
 use serde::{Deserialize, Serialize};
@@ -92,6 +92,8 @@ pub struct EvaluationInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum BasisStatus {
+    /// 已独立审校的规范正文条款。
+    VerifiedStandard,
     PendingReview,
     ProjectReference,
     EngineeringPolicy,
@@ -102,30 +104,56 @@ pub struct RuleBasis {
     pub status: BasisStatus,
     pub jurisdiction: Jurisdiction,
     pub effective_from: String,
+    #[serde(default)]
+    pub effective_until: Option<String>,
     pub scenario_types: Vec<ScenarioType>,
     pub diameter_band_mm: Option<(f64, Option<f64>)>,
     pub note: String,
-    /// None until the normative source is independently reviewed.
+    /// 规范强制性条文属性，独立于软件控制级别 `severity`；None 表示未核验。
+    #[serde(default)]
     pub normative_mandatory: Option<bool>,
+    #[serde(default)]
+    pub source_category: RuleSourceCategory,
+    #[serde(default)]
+    pub verification_status: VerificationStatus,
+    #[serde(default)]
+    pub authority_source: String,
+    #[serde(default)]
+    pub applicable_conditions: String,
 }
 
 impl From<&RuleDefinition> for RuleBasis {
     fn from(rule: &RuleDefinition) -> Self {
-        let status = match rule.jurisdiction {
-            Jurisdiction::Project if rule.standard == "SWMM 工程默认策略" => {
-                BasisStatus::EngineeringPolicy
-            }
-            Jurisdiction::Project => BasisStatus::ProjectReference,
-            _ => BasisStatus::PendingReview,
+        let status = if rule.verification_status == VerificationStatus::Verified
+            && rule.source_category == RuleSourceCategory::StandardClause
+        {
+            BasisStatus::VerifiedStandard
+        } else if rule.source_category == RuleSourceCategory::SoftwareStrategy
+            || rule.verification_status == VerificationStatus::EngineeringStrategy
+            || rule.standard == "SWMM 工程默认策略"
+        {
+            BasisStatus::EngineeringPolicy
+        } else if rule.source_category == RuleSourceCategory::ProjectReference
+            || rule.verification_status == VerificationStatus::ProjectSpecific
+            || rule.jurisdiction == Jurisdiction::Project
+        {
+            BasisStatus::ProjectReference
+        } else {
+            BasisStatus::PendingReview
         };
         Self {
             status,
             jurisdiction: rule.jurisdiction,
             effective_from: rule.effective_from.clone(),
+            effective_until: rule.effective_until.clone(),
             scenario_types: rule.scenario_types.clone(),
             diameter_band_mm: rule.diameter_band_mm,
             note: rule.note.clone(),
-            normative_mandatory: None,
+            normative_mandatory: rule.normative_mandatory,
+            source_category: rule.source_category,
+            verification_status: rule.verification_status,
+            authority_source: rule.authority_source.clone(),
+            applicable_conditions: rule.applicable_conditions.clone(),
         }
     }
 }

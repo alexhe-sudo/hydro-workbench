@@ -25,14 +25,27 @@ pub struct RecoveryReport {
     pub removed_orphan_run_dirs: Vec<String>,
     pub removed_temp_blobs: Vec<String>,
     pub reclaimed_bytes: u64,
+    #[serde(default)]
+    pub recovered_retention_runs: Vec<String>,
 }
 
 /// Repairs the workspace after an unclean server shutdown.
 ///
 /// Non-terminal runs are moved atomically to `failed` with a recovery event.
+/// Pending retention prune intents are validated and completed idempotently.
 /// Temporary blob files, `input-*` staging directories and unreferenced run
 /// directories are removed without following links or reparse points.
 pub fn recover_workspace(store: &mut WorkspaceStore) -> storage::Result<RecoveryReport> {
+    recover_workspace_with_active_runs(store, &[])
+}
+
+/// Same as [`recover_workspace`], additionally protecting any artifact
+/// directory pinned by an active chunk reader while completing retention
+/// intents.
+pub fn recover_workspace_with_active_runs(
+    store: &mut WorkspaceStore,
+    active_run_ids: &[String],
+) -> storage::Result<RecoveryReport> {
     let mut report = RecoveryReport::default();
     let now = unix_seconds();
 
@@ -57,6 +70,13 @@ pub fn recover_workspace(store: &mut WorkspaceStore) -> storage::Result<Recovery
         store.update_run_terminal_with_event(&run.run_id, &update, &event)?;
         report.recovered_runs.push(run.run_id);
     }
+
+    let retention_recovery =
+        crate::retention::recover_interrupted_retention(store, active_run_ids)?;
+    report.recovered_retention_runs = retention_recovery.recovered_runs;
+    report.reclaimed_bytes = report
+        .reclaimed_bytes
+        .saturating_add(retention_recovery.reclaimed_bytes);
 
     for entry in fs::read_dir(store.blobs_dir())? {
         let entry = entry?;
@@ -112,6 +132,7 @@ pub fn recover_workspace(store: &mut WorkspaceStore) -> storage::Result<Recovery
     }
 
     report.recovered_runs.sort();
+    report.recovered_retention_runs.sort();
     report.removed_staging_dirs.sort();
     report.removed_orphan_run_dirs.sort();
     report.removed_temp_blobs.sort();
@@ -261,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_database_upgrades_to_v2_without_losing_runs() {
+    fn v1_database_upgrades_to_v5_without_losing_runs() {
         let temp = TempWorkspace::new();
         let db_path = temp.root().join("workbench.sqlite3");
         {
@@ -335,7 +356,8 @@ mod tests {
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(versions, vec![1, 2]);
+        assert_eq!(versions, vec![1, 2, 3, 4, 5, 6]);
+        assert!(store.patch_drafts("p1").unwrap().is_empty());
         let index_count: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master
@@ -365,7 +387,7 @@ mod tests {
                 .unwrap()
                 .map(Result::unwrap)
                 .collect();
-            assert_eq!(versions, vec![1, 2]);
+            assert_eq!(versions, vec![1, 2, 3, 4, 5, 6]);
         }
     }
 

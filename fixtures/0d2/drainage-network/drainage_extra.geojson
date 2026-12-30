@@ -1,0 +1,58 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "MH_EXTRA",
+      "properties": {
+        "layer": "SEWER_MANHOLE",
+        "id": "MH_EXTRA",
+        "invert": 10.6,
+        "ground": 13.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-50.0, 10.0, 10.6]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "C_EXTRA",
+      "properties": {
+        "layer": "SEWER_CONDUIT",
+        "id": "C_EXTRA",
+        "diameter": "内径500"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[-50.0, 10.0], [-25.0, 5.0], [0.0, 0.0]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "C_MULTI",
+      "properties": {
+        "layer": "SEWER_CONDUIT",
+        "diameter": "内径400"
+      },
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [[0.0, 0.0], [40.0, 0.0]],
+          [[40.0, 0.0], [80.0, 0.0]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "CATCH_1",
+      "properties": {
+        "layer": "SUBCATCHMENT_BOUNDARY"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]
+      }
+    }
+  ]
+}

@@ -66,6 +66,7 @@ export interface ScenarioRecord {
 }
 
 export interface RunRecord {
+  raw_output_pruned_at?: number | null;
   run_id: string;
   scenario_id: string;
   simulation_key: string | null;
@@ -83,7 +84,23 @@ export interface AxisAssessment<T> {
   reasons: string[];
 }
 
+export interface RuleBasis {
+  status: "VerifiedStandard" | "PendingReview" | "ProjectReference" | "EngineeringPolicy";
+  jurisdiction: string;
+  effective_from: string;
+  effective_until?: string | null;
+  scenario_types: string[];
+  diameter_band_mm?: [number, number | null] | null;
+  note: string;
+  normative_mandatory?: boolean | null;
+  source_category?: string | null;
+  verification_status?: string | null;
+  authority_source?: string | null;
+  applicable_conditions?: string | null;
+}
+
 export interface RuleOutcome {
+  basis?: RuleBasis | null;
   rule_id: string;
   name: string;
   standard: string;
@@ -189,7 +206,13 @@ export interface CostComparison {
   changes: PipeCostDelta[];
 }
 
+export interface RawOutputSnapshot {
+  raw_output_at_generation?: boolean | null;
+  raw_output_state?: "retained" | "pruned" | "missing" | "not_retained" | "unknown";
+}
+
 export interface ScenarioTreeNode {
+  latest_raw_output?: RawOutputSnapshot | null;
   scenario: ScenarioRecord;
   latest_run: RunRecord | null;
   latest_evaluation: EvaluationReport | null;
@@ -256,6 +279,124 @@ export interface ScenarioNetworkView {
   links: NetworkLinkView[];
   warnings: string[];
 }
+
+// 0D1: Binary Static Geometry V1 & Chunked Result Metadata
+export interface NetworkMeta {
+  project_id: string;
+  scenario_id: string;
+  scenario_name: string;
+  doc_hash: string;
+  geometry_hash: string;
+  geometry_schema_version: number;
+  coordinate_algorithm_version: number;
+  engine: "epanet" | "swmm";
+  unit_system: string;
+  flow_unit: string;
+  headloss_or_routing: string;
+  coord_mode: CoordMode;
+  coord_note: string;
+  bounds: [[number, number], [number, number]];
+  node_count: number;
+  link_count: number;
+  has_results: boolean;
+  latest_run_id: string | null;
+  latest_run_has_chunks: boolean;
+}
+
+export interface GeometryBinaryMeta {
+  project_id: string;
+  scenario_id: string;
+  scenario_name: string;
+  doc_hash: string;
+  geometry_hash: string;
+  geometry_schema_version: number;
+  coordinate_algorithm_version: number;
+  engine: "epanet" | "swmm";
+  unit_system: string;
+  flow_unit: string;
+  headloss_or_routing: string;
+  coord_mode: CoordMode;
+  coord_note: string;
+  bounds: [[number, number], [number, number]];
+  node_count: number;
+  link_count: number;
+}
+
+export type ResultElementKind = "node" | "link";
+
+export interface ResultMetricSpec {
+  metric: string;
+  unit: string;
+  element_kind: ResultElementKind;
+  source: ExtremeSource;
+  element_count: number;
+  covered_count: number;
+  applicable_count: number;
+}
+
+export interface ResultSummaryArrays {
+  node_primary: (number | null)[];
+  node_secondary: (number | null)[];
+  link_primary: (number | null)[];
+  link_secondary: (number | null)[];
+  extreme_node_id: string | null;
+  extreme_link_id: string | null;
+}
+
+export interface ResultMeta {
+  project_id: string;
+  scenario_id: string;
+  run_id: string;
+  engine: "epanet" | "swmm";
+  has_chunks: boolean;
+  model_hash: string;
+  geometry_hash: string;
+  output_plan: unknown | null;
+  report_start_seconds: number;
+  report_step_seconds: number;
+  frame_count: number;
+  time_seconds: number[];
+  time_chunk_frames: number;
+  spatial_chunk_elements: number;
+  node_count: number;
+  link_count: number;
+  metrics: ResultMetricSpec[];
+  summary: ResultSummaryArrays;
+}
+
+export interface ResultSliceBinaryMeta {
+  scenario_id: string;
+  run_id: string;
+  metric: string;
+  unit: string;
+  element_kind: ResultElementKind;
+  source: ExtremeSource;
+  geometry_hash: string;
+  frame_start: number;
+  frame_count: number;
+  element_start: number;
+  element_count: number;
+  covered_count: number;
+  applicable_count: number;
+}
+
+export interface SeriesPoint {
+  time_seconds: number;
+  value: number | null;
+}
+
+export interface ElementSeriesResponse {
+  scenario_id: string;
+  run_id: string;
+  metric: string;
+  unit: string;
+  element_id: string;
+  element_kind: ResultElementKind;
+  source: ExtremeSource;
+  points: SeriesPoint[];
+}
+
+export type PlaybackMode = "internal_peak" | "report_playback";
 
 // Patch DSL (1:1 aligned with hydro_domain::patch)
 export type ElementSelector =
@@ -334,6 +475,7 @@ export interface PatchPreview {
   resolved_elements_hash: string;
   diffs: FieldDiff[];
   diagnostics: ValidationIssue[];
+  preview_token?: string | null;
 }
 
 export interface PatchPreviewWithCost {
@@ -341,6 +483,8 @@ export interface PatchPreviewWithCost {
   base_cost: CostEstimate;
   target_cost: CostEstimate;
   cost_comparison: CostComparison;
+  constraint_revision?: number;
+  model_version?: string;
 }
 
 export interface PdaConfig {
@@ -360,6 +504,7 @@ export interface ModelCapabilities {
 }
 
 export interface RunScenarioRequest {
+  timeout_seconds?: number | null;
   pda: PdaConfig | null;
   capabilities: ModelCapabilities;
   default_series: string | null;
@@ -411,6 +556,13 @@ export interface ReportFigureSvg {
 
 export interface ReportViewModel {
   contract_version: string;
+  project_evidence?: {
+    snapshot_available: boolean;
+    revision: number;
+    confirmed_rows: { evidence_id: string }[];
+    pending_count: number;
+    rejected_count: number;
+  };
   metadata: {
     report_id: string;
     report_title: string;
@@ -464,7 +616,8 @@ export interface ReportPreviewPayload {
 }
 
 export interface ExportReportResponse {
-  docx_path: string;
+  path: string;
+  format: "docx" | "pdf";
   report_id: string;
   report_title: string;
   renderer_name: string;
@@ -713,5 +866,284 @@ export function ruleStatusLabel(status: RuleOutcomeStatus | null | undefined): {
       return { label: "不适用", tone: "muted" };
     default:
       return { label: "—", tone: "muted" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 0C9–0C11: Standalone Server, Optimization, Constraints, Knowledge & Copilot
+// ---------------------------------------------------------------------------
+
+export interface ServerConnectionInfo {
+  connected: boolean;
+  listen_addr: string;
+  pid: number;
+  protocol_version: string;
+  workspace_root: string;
+  spawned_by_desktop: boolean;
+  last_event_id: number;
+  standards_status: string;
+}
+
+export interface ServerEventRecord {
+  event_id: number;
+  project_id: string;
+  scenario_id: string | null;
+  run_id: string | null;
+  event_type: string;
+  payload_json: string;
+  created_at: number;
+}
+
+export interface OptimizationBudget {
+  max_candidates: number;
+  max_cost_delta_cny: number | null;
+  max_output_bytes: number | null;
+}
+
+export interface OptimizationRequest {
+  base_scenario_id: string;
+  candidate_link_ids: string[];
+  diameter_steps: number[];
+  pipe_series: string | null;
+  include_pairwise: boolean;
+  budget: OptimizationBudget;
+  capabilities: ModelCapabilities | null;
+  pda: PdaConfig | null;
+  force_rerun: boolean;
+}
+
+export interface RuleOutcomeSummary {
+  rule_id: string;
+  status: RuleOutcomeStatus;
+  observed_value: number | null;
+  threshold: number;
+  unit: string;
+  element_id: string | null;
+}
+
+export interface CandidateEvaluation {
+  candidate_id: string;
+  name: string;
+  plan: PatchPlan;
+  patch_hash: string;
+  delta_cost_cny: number;
+  total_cost_cny: number;
+  violation_count: number;
+  hydraulic_penalty: number;
+  min_pressure_pa: number | null;
+  max_relative_depth: number | null;
+  evaluation: {
+    execution: ExecutionStatus;
+    numerical: NumericalHealth;
+    compliance: EngineeringCompliance;
+    data: DataSufficiency;
+  };
+  rule_outcomes_summary: RuleOutcomeSummary[];
+  is_pareto_optimal: boolean;
+  dominated_by: string[];
+}
+
+export interface RejectedCandidate {
+  candidate_id: string;
+  plan: PatchPlan;
+  reason: string;
+  detail: string;
+  violated_constraint_ids: string[];
+}
+
+export interface OptimizationResult {
+  project_id: string;
+  base_scenario_id: string;
+  model_version: string;
+  constraint_revision: number;
+  evaluated: CandidateEvaluation[];
+  pareto_front: CandidateEvaluation[];
+  rejected: RejectedCandidate[];
+  runs_executed: number;
+  deterministic_fingerprint: string;
+}
+
+export type ConstraintObjectType =
+  | "Pipe"
+  | "Conduit"
+  | "Junction"
+  | "Pump"
+  | "Valve"
+  | "Link"
+  | "GlobalOption";
+
+export type ConstraintField =
+  | "Diameter"
+  | "Length"
+  | "Roughness"
+  | "MinorLoss"
+  | "Demand"
+  | "ManningN"
+  | "Status"
+  | "Option";
+
+export interface ProjectConstraint {
+  constraint_id: string;
+  project_id: string;
+  model_version: string;
+  scenario_ids: string[];
+  object_type: ConstraintObjectType;
+  object_ids: string[];
+  fields: ConstraintField[];
+  expires_at: number;
+}
+
+export interface ConstraintStateResponse {
+  project_id: string;
+  revision: number;
+  constraints: ProjectConstraint[];
+  revisions?: unknown[];
+}
+
+export interface PendingAiPatchView {
+  handle: string;
+  draft_id: number;
+  scenario_id: string;
+  name: string;
+  plan: PatchPlan;
+  preview: PatchPreview;
+  cost_comparison: CostComparison;
+  approved: boolean;
+  constraint_revision: number;
+  model_version: string;
+  expires_in_seconds: number;
+}
+
+export interface PendingAiPatchesResponse {
+  project_id: string;
+  patches: PendingAiPatchView[];
+}
+
+export interface StandardsSearchRequest {
+  query_text: string | null;
+  standard_code: string | null;
+  clause_no: string | null;
+  mandatory_only: boolean;
+  as_of_date: string | null;
+  jurisdiction: string | null;
+  mode: "ProjectContext" | "Current" | "Historical";
+  limit: number;
+}
+
+export interface StandardClauseRecord {
+  clause_uid: string;
+  standard_code: string;
+  edition: string;
+  clause_no: string;
+  title: string;
+  summary: string;
+  explanation_summary: string;
+  table_note: string;
+  jurisdiction: string;
+  effective_from: string;
+  effective_until: string | null;
+  status: string;
+  superseded_by: string | null;
+  normative_mandatory: boolean | null;
+  source_category: string;
+  verification_status: string;
+  source_page: string;
+  authorization_scope: string;
+  authority_source: string;
+  untrusted_data?: boolean;
+}
+
+export type PackStatusValue = "Ready" | "NotInstalled" | { Corrupted: string };
+
+export interface StandardsSearchResponse {
+  pack_status: PackStatusValue;
+  pack_version: string | null;
+  tokenizer_version: string;
+  total: number;
+  results: StandardClauseRecord[];
+  untrusted_data: boolean;
+  message: string | null;
+}
+
+export type EvidenceStatus =
+  | "Verified"
+  | "PendingReview"
+  | "NoMatch"
+  | "PackNotInstalled"
+  | "PackCorrupted";
+
+export interface RunRuleEvidence {
+  project_id: string;
+  run_id: string;
+  rule_id: string;
+  status: EvidenceStatus;
+  frozen_outcome: RuleOutcome | null;
+  frozen_basis: RuleBasis | null;
+  matched_clauses: StandardClauseRecord[];
+  version_diff_warning: string | null;
+  untrusted_data: boolean;
+  message: string | null;
+}
+
+export interface StandardsPackStatus {
+  status: string;
+  detail: string | null;
+  pack_path: string;
+  manifest: {
+    schema_version: number;
+    pack_version: string;
+    tokenizer_version: string;
+    content_hash: string;
+    license_notice: string;
+    built_at: string;
+  } | null;
+}
+
+export interface ProjectMemoryItem {
+  memory_id: string;
+  project_id: string;
+  item_type: string;
+  content: string;
+  status: string;
+  source_ref: string | null;
+  scope_json: string | null;
+  proposed_by: string;
+  created_at: number;
+  reviewed_at: number | null;
+  reviewer_note: string | null;
+}
+
+export interface ProjectMemoryView {
+  project_id: string;
+  items: ProjectMemoryItem[];
+  confirmed_constraints: ProjectConstraint[];
+  constraint_revision: number;
+  untrusted_data: boolean;
+}
+
+export function packStatusText(status: PackStatusValue | string): string {
+  if (typeof status === "string") {
+    if (status === "Ready") return "规范知识包已就绪";
+    if (status === "NotInstalled") return "未安装规范知识包";
+    return status;
+  }
+  if ("Corrupted" in status) {
+    return `规范知识包损坏：${status.Corrupted}`;
+  }
+  return "未知状态";
+}
+
+export function evidenceStatusMeta(status: EvidenceStatus): { label: string; tone: "ok" | "warn" | "err" | "muted" } {
+  switch (status) {
+    case "Verified":
+      return { label: "已核验依据", tone: "ok" };
+    case "PendingReview":
+      return { label: "依据待核", tone: "warn" };
+    case "NoMatch":
+      return { label: "未匹配条款", tone: "muted" };
+    case "PackNotInstalled":
+      return { label: "未装知识包", tone: "warn" };
+    case "PackCorrupted":
+      return { label: "知识包损坏", tone: "err" };
   }
 }

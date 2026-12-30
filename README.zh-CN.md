@@ -6,11 +6,19 @@
 
 面向给排水管网水力建模与校核的桌面工作台。核心采用 Rust 编写，桌面端基于 Tauri v2 + Vue 3 + MapLibre GL，水力求解通过独立子进程静态链接原生 C 引擎 [EPANET 2.2](https://github.com/OpenWaterAnalytics/EPANET) 与 [SWMM 5.2.4](https://github.com/USEPA/Stormwater-Management-Model)。
 
-> **当前状态**：早期开发阶段（`0.1.0`），目前主要针对 Windows x64（MSVC）环境开发与验证。
+## v0.1.0
+
+适用平台为 Windows x64（MSVC）。
+
+当前没有针对使用者项目的现场验证或精度承诺。请先用副本测试。工程设计、审查和运行决策需要专业人员独立复核模型边界、单位、计算结果和适用规范。
+
+- 从下方构建步骤开始。导出 PDF 和运行相关测试需要可信的 Typst CLI。可将环境变量 `HYDRO_TYPST_CLI` 设为本机 `typst.exe` 的绝对路径。
+- 反馈问题时请写明版本或提交号、系统、引擎、最短复现步骤、预期和实际结果。数值问题请附单位、时刻及匿名对象编号。优先使用仓库算例或最小合成样本。
+- 公开反馈请勿上传真实管网、坐标、客户资料、访问令牌或未脱敏日志。未经授权的资料请保留在本机。
 
 ## 已实现功能
 
-- **无损 `.inp` 读写与定点修改**：保留原文件注释、格式与未建模节，所有参数修改通过结构化 Patch DSL 预览、冻结并生成新工况，不覆盖原模型。
+- **无损 `.inp` 读写与定点修改**：保留原文件注释、格式与未建模节，通过结构化 Patch DSL 核对并冻结参数修改，再生成新工况，不覆盖原模型。
 - **隔离式原生求解**：每次求解在独立短生命周期 Worker 进程与独占工作目录中执行，Windows 下通过 Job Object 绑定进程树确保超时或异常时彻底清理；支持 EPANET DDA / 派生 PDA 对照及 SWMM 连续性误差核验。
 - **四轴结果评价与 Word 导出**：分别记录执行状态、数值健康、工程合规与数据充分性，支持基于 `.docx` 母版填充生成可编辑计算书。
 - **单写者主服务与 MCP / REST 网关**：`hydro-server` 负责 SQLite（WAL）持久化、崩溃恢复与事件序列，提供按项目隔离的令牌鉴权、人工审批流及 `hydro-mcp-stdio` 本地代理。
@@ -34,7 +42,7 @@
 ## 环境要求
 
 - **操作系统**：Windows x64
-- **Rust**：支持 Edition 2024 的 Rust 工具链（`cargo`、`rustc`、`rustfmt`、`clippy`）
+- **Rust**：支持 Edition 2024 的 Rust 工具链，建议使用本轮实测版本 1.100.1（`cargo`、`rustc`、`rustfmt`、`clippy`）
 - **C/C++ 编译链**：Visual Studio 2019 / 2022（含 MSVC C++ 工具集与 Windows SDK）及 CMake >= 3.15
 - **前端（构建桌面端时需要）**：Node.js 与 `pnpm`
 - **Git**：`hydro-worker` 构建脚本在 `OUT_DIR` 中使用 `git apply --no-index` 对上游 C 源码打补丁
@@ -46,8 +54,18 @@
 在仓库根目录执行：
 
 ```powershell
+# Tauri 编译时需要嵌入 apps/desktop/dist，先完成前端类型检查与打包
+pnpm --dir apps/desktop install --frozen-lockfile
+pnpm --dir apps/desktop build
+
 # 构建主服务、求解器 Worker 与桌面端后端
 cargo build --locked -p hydro-host -p hydro-worker -p hydro-desktop
+
+# 从仓库根目录启动桌面端。关闭窗口后，独立主服务会继续运行。
+.\target\debug\hydro-desktop.exe
+
+# 仅在运行 Clippy 或测试前需要获取并校验 EPA 算例。离线时追加 -SourceFile 本地文件路径。
+./tools/prepare-example1.ps1
 
 # 代码格式与静态检查
 cargo fmt --all -- --check
@@ -55,14 +73,6 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 # 运行工作区测试（构建脚本会编译 EPANET / SWMM 静态库）
 cargo test --locked --workspace --no-fail-fast
-```
-
-前端类型检查与打包（`apps/desktop` 目录）：
-
-```powershell
-cd apps/desktop
-pnpm install
-pnpm build
 ```
 
 ## 延伸文档
@@ -74,7 +84,7 @@ pnpm build
 
 ## 许可与第三方声明
 
-本项目采用 [Apache License 2.0](LICENSE) 开源许可，分发时请一并保留 [NOTICE](NOTICE)。
+本项目采用 [Apache License 2.0](LICENSE)，分发时请一并保留 [NOTICE](NOTICE)。
 
 本仓库在 `native/` 目录中包含并静态链接以下第三方上游源码，分发时须保留其原始声明：
 

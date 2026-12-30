@@ -627,8 +627,14 @@ impl RuleCheckRowView {
                 Some(crate::evaluation::BasisStatus::PendingReview) => {
                     format!("待核 · {}", outcome.standard)
                 }
+                Some(crate::evaluation::BasisStatus::ProjectReference) => {
+                    format!("项目参考 · {}", outcome.standard)
+                }
+                Some(crate::evaluation::BasisStatus::EngineeringPolicy) => {
+                    format!("软件策略 · {}", outcome.standard)
+                }
+                Some(crate::evaluation::BasisStatus::VerifiedStandard) => outcome.standard.clone(),
                 None => format!("历史依据待核 · {}", outcome.standard),
-                _ => outcome.standard.clone(),
             },
             clause: outcome.clause.clone(),
             severity_label_zh: severity_label_zh(outcome.severity).to_owned(),
@@ -881,6 +887,60 @@ pub struct EvidenceTraceItem {
     pub source_basis: String,
 }
 
+/// 复核记录免责声明：复核不代表模型采用、规范授权，也不改变评价结论。
+pub const PROJECT_EVIDENCE_REVIEW_DISCLAIMER: &str = "复核记录仅表示项目资料已由复核人确认，不代表水力模型采用该资料，也不构成规范授权或合规依据，不改变四轴评价、规则核查、造价估算及既有结论。";
+/// 历史运行缺少冻结证据快照时的兼容说明。
+pub const PROJECT_EVIDENCE_HISTORY_NOTE: &str = "本次运行未关联项目资料证据冻结快照（历史运行或无快照数据），不附已复核项目资料证据追溯；报告评价与结论保持不变。";
+
+/// 已复核确认的项目资料证据追溯行（仅确认记录进入此结构）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema)]
+pub struct ProjectEvidenceAppendixRow {
+    pub evidence_id: String,
+    pub kind: String,
+    pub file_name: String,
+    pub content_hash: String,
+    pub locator: String,
+    pub base_date: String,
+    pub raw_value: String,
+    pub unit_conversion: String,
+    pub reviewer: String,
+    pub reviewed_on: String,
+    pub review_note: String,
+    pub version: String,
+    pub flags: String,
+    pub fingerprint: String,
+}
+
+/// 冻结在本次运行快照上的项目资料证据附录模型。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ProjectEvidenceAppendix {
+    pub snapshot_available: bool,
+    pub revision: u64,
+    pub snapshot_note: String,
+    pub confirmed_rows: Vec<ProjectEvidenceAppendixRow>,
+    pub pending_count: usize,
+    pub rejected_count: usize,
+    pub pending_disclosure: String,
+    pub rejected_disclosure: String,
+    pub review_disclaimer: String,
+}
+
+impl Default for ProjectEvidenceAppendix {
+    fn default() -> Self {
+        Self {
+            snapshot_available: false,
+            revision: 0,
+            snapshot_note: PROJECT_EVIDENCE_HISTORY_NOTE.to_owned(),
+            confirmed_rows: Vec::new(),
+            pending_count: 0,
+            rejected_count: 0,
+            pending_disclosure: "无待复核项目资料证据。".to_owned(),
+            rejected_disclosure: "无已驳回项目资料证据。".to_owned(),
+            review_disclaimer: PROJECT_EVIDENCE_REVIEW_DISCLAIMER.to_owned(),
+        }
+    }
+}
+
 fn default_contract_version() -> String {
     crate::CONTRACT_VERSION.to_owned()
 }
@@ -899,6 +959,9 @@ pub struct ReportViewModel {
     pub comparison: Option<ScenarioComparisonView>,
     pub figures: Vec<FigureSpec>,
     pub evidence_traces: Vec<EvidenceTraceItem>,
+    /// 本次运行冻结的项目资料证据附录；独立字段保存，不再编码进 evidence_traces。
+    #[serde(default)]
+    pub project_evidence: ProjectEvidenceAppendix,
 }
 
 impl ReportViewModel {

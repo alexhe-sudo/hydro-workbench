@@ -89,6 +89,7 @@ pub fn build_report_view_model(input: &ReportBuildInput<'_>) -> ReportViewModel 
         comparison,
         figures,
         evidence_traces,
+        project_evidence: hydro_domain::report::ProjectEvidenceAppendix::default(),
     };
     view_model.assign_standard_numbering();
     view_model
@@ -783,7 +784,30 @@ fn build_evidence_traces(
             standard_clause
         };
         if let Some(basis) = &outcome.basis {
-            source_basis.push_str(&format!(" / {}", basis.note));
+            let source_kind = match basis.status {
+                hydro_domain::evaluation::BasisStatus::VerifiedStandard => "规范正文（已核验）",
+                hydro_domain::evaluation::BasisStatus::PendingReview => "待核来源",
+                hydro_domain::evaluation::BasisStatus::ProjectReference => "项目参考",
+                hydro_domain::evaluation::BasisStatus::EngineeringPolicy => "软件策略",
+            };
+            source_basis.push_str(&format!(" / {source_kind}"));
+            if !basis.note.trim().is_empty() {
+                source_basis.push_str(&format!(" / {}", basis.note));
+            }
+            if !basis.applicable_conditions.trim().is_empty() {
+                source_basis.push_str(&format!(" / 适用条件：{}", basis.applicable_conditions));
+            }
+            if !basis.authority_source.trim().is_empty() {
+                source_basis.push_str(&format!(" / 权威来源：{}", basis.authority_source));
+            }
+            if let Some(mandatory) = basis.normative_mandatory {
+                source_basis.push_str(&format!(
+                    " / 规范强条：{}",
+                    if mandatory { "是" } else { "否" }
+                ));
+            } else {
+                source_basis.push_str(" / 规范强条：未核验");
+            }
         }
         if let Some(id) = &row.element_id {
             source_basis.push_str(&format!(

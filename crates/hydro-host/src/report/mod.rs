@@ -1,9 +1,11 @@
 //! 工程计算书报告导出：高清图表、Word 母版与后续 OOXML 渲染抽象。
 
+pub mod appendix;
 pub mod builder;
 pub mod charts;
 pub mod ooxml;
 pub mod template;
+pub mod typst;
 
 use serde::Serialize;
 use std::fmt;

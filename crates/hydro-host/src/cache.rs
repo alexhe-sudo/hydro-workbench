@@ -4,7 +4,11 @@ use crate::protocol::{self, Engine, PdaConfig};
 use crate::scenario::PreparedSimulation;
 use hydro_domain::evaluation::{ModelCapabilities, NumericalPolicy};
 use hydro_domain::output_plan::ElementSelection;
-use hydro_domain::rules::{RuleSet, ScenarioType};
+use hydro_domain::rules::{
+    ComparisonOperator, Discipline, Jurisdiction, ModelCapability, RuleOutcomeStatus, RuleSet,
+    RuleSeverity, RuleStatus, ScenarioType,
+};
+use serde::Serialize;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -72,6 +76,31 @@ pub fn compute_pre_solve_key(
     Ok(protocol::hash(&bytes))
 }
 
+/// Only the deterministic evaluation core of a rule participates in the L2 key.
+/// Explanatory text (`note`, `authority_source`, `applicable_conditions`),
+/// source/verification metadata, ruleset version and knowledge-pack/tokenizer
+/// changes never invalidate a cached evaluation.
+#[derive(Serialize)]
+struct EvaluationRuleCore<'a> {
+    rule_id: &'a str,
+    status: RuleStatus,
+    effective_from: &'a str,
+    effective_until: Option<&'a str>,
+    jurisdiction: Jurisdiction,
+    discipline: Discipline,
+    scenario_types: &'a [ScenarioType],
+    severity: RuleSeverity,
+    normative_mandatory: Option<bool>,
+    required_capabilities: &'a [ModelCapability],
+    metric_key: &'a str,
+    operator: ComparisonOperator,
+    threshold: f64,
+    threshold_max: Option<f64>,
+    unit: &'a str,
+    missing_input_result: RuleOutcomeStatus,
+    diameter_band_mm: Option<(f64, Option<f64>)>,
+}
+
 /// Builds the deterministic L2 (evaluation) cache key for a solved simulation.
 pub fn compute_evaluation_cache_key(
     simulation_key: &str,
@@ -80,16 +109,36 @@ pub fn compute_evaluation_cache_key(
     capabilities: &ModelCapabilities,
     numerical_policy: &NumericalPolicy,
 ) -> serde_json::Result<String> {
-    let ruleset_hash = protocol::hash(&serde_json::to_vec(ruleset)?);
+    let core_rules: Vec<EvaluationRuleCore<'_>> = ruleset
+        .rules
+        .iter()
+        .map(|rule| EvaluationRuleCore {
+            rule_id: &rule.rule_id,
+            status: rule.status,
+            effective_from: &rule.effective_from,
+            effective_until: rule.effective_until.as_deref(),
+            jurisdiction: rule.jurisdiction,
+            discipline: rule.discipline,
+            scenario_types: &rule.scenario_types,
+            severity: rule.severity,
+            normative_mandatory: rule.normative_mandatory,
+            required_capabilities: &rule.required_capabilities,
+            metric_key: &rule.metric_key,
+            operator: rule.operator,
+            threshold: rule.threshold,
+            threshold_max: rule.threshold_max,
+            unit: &rule.unit,
+            missing_input_result: rule.missing_input_result,
+            diameter_band_mm: rule.diameter_band_mm,
+        })
+        .collect();
     let bytes = serde_json::to_vec(&(
-        "hydro-eval-v2-per-conduit-depth",
+        "hydro-eval-v3-core-rules",
         simulation_key,
-        &ruleset.ruleset_id,
-        &ruleset.version,
-        ruleset_hash,
         scenario_type,
         capabilities,
         numerical_policy,
+        core_rules,
     ))?;
     Ok(protocol::hash(&bytes))
 }
@@ -200,28 +249,63 @@ mod tests {
         assert_eq!(key(&base), key(&reordered));
     }
 
-    #[test]
-    fn evaluation_key_changes_with_ruleset() {
-        let ruleset = RuleSet::cn_gb_baseline();
-        let base = compute_evaluation_cache_key(
+    fn eval_key(ruleset: &RuleSet) -> String {
+        compute_evaluation_cache_key(
             "blake3:simulation",
-            &ruleset,
+            ruleset,
             ScenarioType::Normal,
             &capabilities(),
             &NumericalPolicy::default(),
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn evaluation_key_changes_with_rule_core_fields() {
+        let ruleset = RuleSet::cn_gb_baseline();
+        let base = eval_key(&ruleset);
+
         let mut changed = ruleset.clone();
         changed.version = "changed".into();
-        let other = compute_evaluation_cache_key(
-            "blake3:simulation",
-            &changed,
-            ScenarioType::Normal,
-            &capabilities(),
-            &NumericalPolicy::default(),
-        )
-        .unwrap();
-        assert_ne!(base, other);
+        assert_eq!(
+            base,
+            eval_key(&changed),
+            "ruleset version is documentation only and must not invalidate L2"
+        );
+
+        let mut changed = ruleset.clone();
+        changed.rules[0].note = "changed note".into();
+        changed.rules[0].authority_source = "changed authority".into();
+        changed.rules[0].applicable_conditions = "changed conditions".into();
+        assert_eq!(
+            base,
+            eval_key(&changed),
+            "explanatory text changes must not invalidate L2"
+        );
+
+        let mut changed = ruleset.clone();
+        changed.rules[0].threshold += 1.0;
+        assert_ne!(base, eval_key(&changed), "threshold change must refresh L2");
+
+        let mut changed = ruleset.clone();
+        changed.rules[0].status = hydro_domain::rules::RuleStatus::Superseded;
+        assert_ne!(base, eval_key(&changed), "status change must refresh L2");
+
+        let mut changed = ruleset.clone();
+        changed.rules[0].effective_from = "2020-01-01".into();
+        assert_ne!(
+            base,
+            eval_key(&changed),
+            "effective_from change must refresh L2"
+        );
+
+        let mut changed = ruleset.clone();
+        changed.rules[0].effective_until = Some("2030-01-01".into());
+        assert_ne!(
+            base,
+            eval_key(&changed),
+            "effective_until change must refresh L2"
+        );
     }
 
     #[test]

@@ -119,6 +119,11 @@ pub struct PatchPreview {
     pub resolved_elements_hash: String,
     pub diffs: Vec<FieldDiff>,
     pub diagnostics: Vec<ValidationIssue>,
+    /// Host-issued opaque token identifying one preview invocation. It is not
+    /// part of the patch hash or preview content and is ignored by `apply_preview`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub preview_token: Option<String>,
 }
 
 pub fn patch_plan_schema() -> schemars::Schema {
@@ -157,7 +162,9 @@ pub fn apply_preview(
     {
         return Err("resolved element set drift".into());
     }
-    if actual != *preview {
+    let mut expected = preview.clone();
+    expected.preview_token = None;
+    if actual != expected {
         return Err("preview diffs or diagnostics changed".into());
     }
     Ok(result)
@@ -319,6 +326,7 @@ fn compile(
             resolved_elements_hash: hash(&resolved)?,
             diffs,
             diagnostics,
+            preview_token: None,
         },
         result,
     ))

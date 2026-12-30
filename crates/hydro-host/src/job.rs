@@ -279,12 +279,49 @@ pub fn run_worker_cancellable(
     timeout: Duration,
     cancel: Option<&AtomicBool>,
 ) -> io::Result<Execution> {
+    run_worker_cancellable_with_quota(worker, dir, args, timeout, cancel, None)
+}
+
+/// Runs a contained worker while polling cancellation and the task directory
+/// quota. A quota violation terminates the whole job object before returning
+/// an error, so an over-limit worker can never report success.
+pub fn run_worker_cancellable_with_quota(
+    worker: &Path,
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+    max_directory_bytes: Option<u64>,
+) -> io::Result<Execution> {
+    run_worker_with_quota(
+        worker,
+        dir,
+        args,
+        timeout,
+        cancel,
+        max_directory_bytes,
+        true,
+    )
+}
+
+fn run_worker_with_quota(
+    worker: &Path,
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+    max_directory_bytes: Option<u64>,
+    check_while_running: bool,
+) -> io::Result<Execution> {
     if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
         return Ok(Execution {
             status: ExecutionStatus::Cancelled,
             pid: 0,
             exit_code: 0,
         });
+    }
+    if let Some(limit) = max_directory_bytes {
+        crate::quota::ensure_directory_within(dir, limit, "before launch")?;
     }
     let ms = u32::try_from(timeout.as_millis())
         .ok()
@@ -358,6 +395,23 @@ pub fn run_worker_cancellable(
             timed_out = true;
             break;
         }
+        if check_while_running
+            && let Some(limit) = max_directory_bytes
+            && let Err(error) = crate::quota::ensure_directory_within(&dir, limit, "while running")
+        {
+            let dir_name = dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("unknown");
+            let attributed = Error::new(
+                error.kind(),
+                format!("{error} [worker_pid={} dir={dir_name}]", pi.dwProcessId),
+            );
+            return match drain(&job, &process) {
+                Ok(()) => Err(attributed),
+                Err(drain_error) => Err(drain_error),
+            };
+        }
         let slice_ms = u32::try_from(remaining.min(Duration::from_millis(50)).as_millis())
             .unwrap_or(50)
             .min(ms);
@@ -367,6 +421,12 @@ pub fn run_worker_cancellable(
     }
     if !cancelled && (timed_out || active(&job)? != 0) {
         drain(&job, &process)?;
+    }
+    if !cancelled
+        && !timed_out
+        && let Some(limit) = max_directory_bytes
+    {
+        crate::quota::ensure_directory_within(&dir, limit, "after exit")?;
     }
     let mut exit_code = 0;
     // SAFETY: signaled owned process and a writable DWORD; no PID reopening.
@@ -385,4 +445,140 @@ pub fn run_worker_cancellable(
         pid: pi.dwProcessId,
         exit_code,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct Root(PathBuf);
+
+    impl Root {
+        fn new(case: &str) -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "hydro-job-{case}-{}-{stamp}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn cmd_exe() -> PathBuf {
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("cmd.exe")
+    }
+
+    fn write_batch(root: &Root, bytes: usize) -> String {
+        let payload = root.path().join(format!("payload-{bytes}.bin"));
+        fs::write(&payload, vec![b'x'; bytes]).unwrap();
+        let batch = root.path().join(format!("write-{bytes}.cmd"));
+        let payload_name = payload.file_name().unwrap().to_string_lossy();
+        fs::write(
+            &batch,
+            format!("@echo off\r\ncopy /Y \"%~dp0{payload_name}\" \"oversize.bin\" >NUL\r\n"),
+        )
+        .unwrap();
+        batch.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn fast_normal_exit_over_quota_is_rejected_by_post_exit_check() {
+        let root = Root::new("quota-exit");
+        let cmd = cmd_exe();
+        let timeout = Duration::from_secs(10);
+
+        // Deterministic post-exit path (while-running polling disabled): a normal
+        // exit 0 within quota succeeds and is not falsely rejected.
+        let normal_dir = root.path().join("normal");
+        fs::create_dir(&normal_dir).unwrap();
+        let normal_batch = write_batch(&root, 128);
+        let execution = run_worker_with_quota(
+            &cmd,
+            &normal_dir,
+            &["/D", "/C", &normal_batch],
+            timeout,
+            None,
+            Some(1024),
+            false,
+        )
+        .expect("within-quota normal exit must succeed");
+        assert_eq!(execution.status, ExecutionStatus::Success);
+        assert_eq!(execution.exit_code, 0);
+        assert_eq!(
+            fs::metadata(normal_dir.join("oversize.bin")).unwrap().len(),
+            128
+        );
+        assert!(!is_running(execution.pid).unwrap());
+
+        // Fast exit 0 after writing over quota: post-exit check rejects it.
+        let over_dir = root.path().join("over");
+        fs::create_dir(&over_dir).unwrap();
+        let over_batch = write_batch(&root, 2048);
+        let error = run_worker_with_quota(
+            &cmd,
+            &over_dir,
+            &["/D", "/C", &over_batch],
+            timeout,
+            None,
+            Some(1024),
+            false,
+        )
+        .expect_err("over-quota normal exit must not be reported as success");
+        let message = error.to_string();
+        assert!(
+            message.contains("max_output_bytes") && message.contains("after exit"),
+            "unexpected post-exit quota error: {message}"
+        );
+        assert_eq!(
+            fs::metadata(over_dir.join("oversize.bin")).unwrap().len(),
+            2048
+        );
+
+        // Production path with while-running polling enabled also rejects a
+        // fast exit 0; it must never return Ok(Success).
+        let production_dir = root.path().join("production");
+        fs::create_dir(&production_dir).unwrap();
+        let error = run_worker_with_quota(
+            &cmd,
+            &production_dir,
+            &["/D", "/C", &over_batch],
+            timeout,
+            None,
+            Some(1024),
+            true,
+        )
+        .expect_err("production quota path must reject fast over-quota exit");
+        assert!(
+            error.to_string().contains("max_output_bytes"),
+            "unexpected production quota error: {error}"
+        );
+        assert_eq!(
+            fs::metadata(production_dir.join("oversize.bin"))
+                .unwrap()
+                .len(),
+            2048
+        );
+    }
 }

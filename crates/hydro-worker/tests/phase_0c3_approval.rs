@@ -259,6 +259,20 @@ impl Harness {
         }
     }
 
+    async fn restart(mut self) -> Self {
+        self.running.wait().await;
+        self.running = start_server(ServerConfig {
+            workspace_root: self._root.path().to_owned(),
+            worker_path: worker_exe(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        self.addr = self.running.local_addr();
+        self.admin = self.running.token().to_owned();
+        self
+    }
+
     fn stop(&self) {
         self.running.trigger_shutdown();
     }
@@ -552,6 +566,126 @@ async fn frozen_patch_requires_admin_approval_and_commits_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restart_retains_review_material_but_never_restores_approval() {
+    let h = Harness::start("review-restart").await;
+    let (other, _) = h
+        .running
+        .service()
+        .create_project_from_inp(
+            "other",
+            &fixture("0c2/mixed-diameters.inp"),
+            ScenarioType::DesignStorm,
+            "",
+        )
+        .unwrap();
+    let old = issue_operator_token(&h, OPERATOR_POLICY);
+    let pending: Value = decode_json(&preview(&h, &h.root_scenario_id, &old), "pending");
+    let approved: Value = decode_json(&preview(&h, &h.root_scenario_id, &old), "approved");
+    let handle = approved["handle"].as_str().unwrap();
+    let approve = project_path(&h.project_id, &format!("/patches/{handle}/approve"));
+    assert_eq!(
+        http_request(h.addr, "POST", &approve, Some(&h.admin), Some("{}"), &[]).status,
+        200
+    );
+    let list = project_path(&h.project_id, "/patch-drafts");
+    let old_admin = h.admin.clone();
+    let h = h.restart().await;
+    let get = |path: &str, token: &str| http_request(h.addr, "GET", path, Some(token), None, &[]);
+    assert_eq!(get(&list, &old_admin).status, 401);
+    let response = get(&list, &h.admin);
+    assert_eq!(response.status, 200);
+    assert_eq!(response.header("cache-control"), Some("no-store"));
+    let page: Value = decode_json(&response, "draft list");
+    let drafts = page["drafts"].as_array().unwrap();
+    assert_eq!(drafts.len(), 2);
+    assert_eq!(drafts[0]["draft_id"], approved["draft_id"]);
+    assert_eq!(drafts[1]["draft_id"], pending["draft_id"]);
+    let operator = issue_operator_token(&h, OPERATOR_POLICY);
+    let reader = h
+        .running
+        .issue_project_read_token(&h.project_id)
+        .await
+        .unwrap();
+    assert_eq!(get(&list, &operator).status, 401);
+    assert_eq!(get(&list, &reader).status, 401);
+    assert_eq!(commit(&h, handle, &old).status, 401);
+    assert_eq!(
+        http_request(h.addr, "POST", &approve, Some(&h.admin), Some("{}"), &[]).status,
+        404
+    );
+    for original in [&pending, &approved] {
+        let id = original["draft_id"].as_i64().unwrap();
+        let suffix = format!("/patch-drafts/{id}");
+        let path = project_path(&h.project_id, &suffix);
+        assert_eq!(
+            get(&project_path(&other.project_id, &suffix), &h.admin).status,
+            404
+        );
+        assert_eq!(get(&path, &operator).status, 401);
+        let copy: Value = decode_json(&get(&path, &h.admin), "review copy");
+        assert_eq!(copy["review_only"], true);
+        let snapshot = &copy["snapshot"];
+        for key in ["scenario_id", "name", "plan", "preview", "cost_comparison"] {
+            assert_eq!(snapshot[key], original[key]);
+        }
+        assert_eq!(snapshot.as_object().unwrap().len(), 5);
+        assert_eq!(
+            commit(&h, original["handle"].as_str().unwrap(), &operator).status,
+            404
+        );
+        assert_eq!(commit(&h, &id.to_string(), &operator).status, 404);
+    }
+
+    // Send the saved inputs through the normal preview path, including the new budget.
+    let path = format!("{list}/{}", approved["draft_id"]);
+    let copy: Value = decode_json(&get(&path, &h.admin), "review copy");
+    let saved = &copy["snapshot"];
+    let request = json!({"name":saved["name"], "plan":saved["plan"]}).to_string();
+    let preview_path = scenario_path(
+        &h.project_id,
+        saved["scenario_id"].as_str().unwrap(),
+        "/preview",
+    );
+    let replay = |token: &str| {
+        http_request(
+            h.addr,
+            "POST",
+            &preview_path,
+            Some(token),
+            Some(&request),
+            &[],
+        )
+    };
+    let limited = issue_operator_token(&h, ZERO_COST_POLICY);
+    assert_eq!(replay(&limited).status, 403);
+    let operator = issue_operator_token(&h, OPERATOR_POLICY);
+    let fresh: Value = decode_json(&replay(&operator), "new preview");
+    assert_eq!(fresh["approved"], false);
+    let new_handle = fresh["handle"].as_str().unwrap();
+    assert!(new_handle != handle);
+    assert_eq!(commit(&h, new_handle, &operator).status, 409);
+    let approve = project_path(&h.project_id, &format!("/patches/{new_handle}/approve"));
+    assert_eq!(
+        http_request(h.addr, "POST", &approve, Some(&h.admin), Some("{}"), &[]).status,
+        200
+    );
+    assert_eq!(commit(&h, new_handle, &operator).status, 200);
+    let h = h.restart().await;
+    let committed_path = format!("{list}/{}", fresh["draft_id"]);
+    assert_eq!(
+        http_request(h.addr, "GET", &committed_path, Some(&h.admin), None, &[]).status,
+        404
+    );
+    let tree = h
+        .running
+        .service()
+        .list_scenario_tree(&h.project_id)
+        .unwrap();
+    assert_eq!(tree[0].children.len(), 1);
+    h.running.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rotating_operator_token_invalidates_a_previously_approved_handle() {
     let harness = Harness::start("rotation").await;
     let service = harness.running.service();
@@ -682,13 +816,25 @@ async fn operator_mcp_is_stateless_lists_plan_tools_and_reads_the_model_overview
         .collect();
     assert_eq!(
         names.len(),
-        9,
-        "tools/list must expose eight planning tools plus get_task"
+        13,
+        "tools/list must expose nine planning tools plus get_task, search_standards, project_memory and diagnose_and_suggest"
     );
     let total = names.len();
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), total, "listed tool names must be unique");
+    assert_eq!(
+        tools
+            .iter()
+            .filter(|tool| tool["name"] == "diagnose_and_suggest")
+            .count(),
+        1,
+        "tools/list must contain exactly one diagnose_and_suggest"
+    );
+    assert!(
+        names.contains(&"diagnose_and_suggest"),
+        "tools/list must include diagnose_and_suggest"
+    );
     assert!(
         names.contains(&"get_task"),
         "tools/list must include get_task"
@@ -762,7 +908,7 @@ async fn stdio_and_http_share_review_budget_results_and_report() {
     let h = Harness::start("stdio").await;
     let op = issue_operator_token(&h, OPERATOR_POLICY);
     let proxy = worker_exe().with_file_name("hydro-mcp-stdio.exe");
-    let mut child = Command::new(proxy)
+    let mut child = Command::new(&proxy)
         .env("HYDRO_SERVER_ADDR", h.addr.to_string())
         .env("HYDRO_PROJECT_ID", &h.project_id)
         .env("HYDRO_PROJECT_TOKEN", &op)
@@ -794,7 +940,14 @@ async fn stdio_and_http_share_review_budget_results_and_report() {
         .collect();
     assert_eq!(lines.len(), 3);
     assert_eq!(lines[0]["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 13);
+    assert!(
+        lines[1]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "diagnose_and_suggest")
+    );
     let frozen = &lines[2]["result"]["structuredContent"];
     let handle = frozen["handle"].as_str().expect("stdio preview");
     let path = project_path(&h.project_id, &format!("/patches/{handle}/approve"));
@@ -872,6 +1025,63 @@ async fn stdio_and_http_share_review_budget_results_and_report() {
     );
     assert_eq!(evidence["total"], 1);
     assert_eq!(evidence["outcomes"][0], summary["outcomes"][0]);
+
+    // Real stdio call regression for the 13th operator tool diagnose_and_suggest.
+    let mut diagnose_child = Command::new(&proxy)
+        .env("HYDRO_SERVER_ADDR", h.addr.to_string())
+        .env("HYDRO_PROJECT_ID", &h.project_id)
+        .env("HYDRO_PROJECT_TOKEN", &op)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut diagnose_input = diagnose_child.stdin.take().unwrap();
+    for msg in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+            "capabilities":{},"clientInfo":{"name":"hydro-test-diagnose","version":"1"}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+            "name":"diagnose_and_suggest",
+            "arguments":{"scenario_id":h.root_scenario_id,"run_id":base}
+        }}),
+    ] {
+        write!(diagnose_input, "{msg}\r\n").unwrap();
+    }
+    drop(diagnose_input);
+    let diagnose_out = diagnose_child.wait_with_output().unwrap();
+    assert!(diagnose_out.status.success() && diagnose_out.stderr.is_empty());
+    let diagnose_text = String::from_utf8(diagnose_out.stdout).unwrap();
+    assert!(!diagnose_text.contains(&op) && !diagnose_text.contains(&h.admin));
+    let diagnose_lines: Vec<Value> = diagnose_text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(diagnose_lines.len(), 3);
+    let stdio_tools = diagnose_lines[1]["result"]["tools"]
+        .as_array()
+        .expect("stdio tools array");
+    assert_eq!(stdio_tools.len(), 13);
+    assert_eq!(
+        stdio_tools
+            .iter()
+            .filter(|tool| tool["name"] == "diagnose_and_suggest")
+            .count(),
+        1
+    );
+    let diagnosis = &diagnose_lines[2]["result"]["structuredContent"];
+    assert_ne!(diagnose_lines[2]["result"]["isError"], true);
+    assert_eq!(diagnosis["tool"], "diagnose_and_suggest");
+    assert_eq!(diagnosis["read_only"], true);
+    assert!(diagnosis["simulation_result_coverage"].is_object());
+    assert!(
+        diagnosis["simulation_result_coverage_note"]
+            .as_str()
+            .is_some_and(
+                |note| note.contains("无现场观测输入") && note.contains("不提升数据充分性")
+            )
+    );
     let report = tool_call(&h, &op, "export_report", json!({"scenario_id":sc}));
     let url = report["download_path"].as_str().unwrap();
     let doc = http_request(h.addr, "GET", url, Some(&op), None, &[]);

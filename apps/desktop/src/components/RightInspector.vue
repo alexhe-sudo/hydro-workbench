@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ShieldCheck, Wrench, Coins } from "lucide-vue-next";
+import { ShieldCheck, Wrench, Coins, Bot } from "lucide-vue-next";
 import { workbenchState } from "../stores/workbench";
 import FourAxisAuditTab from "./FourAxisAuditTab.vue";
 import PatchEditorTab from "./PatchEditorTab.vue";
 import CostBreakdownTab from "./CostBreakdownTab.vue";
+import AiCopilotTab from "./AiCopilotTab.vue";
 </script>
 
 <template>
@@ -35,7 +36,18 @@ import CostBreakdownTab from "./CostBreakdownTab.vue";
         @click="workbenchState.rightTab = 'cost'"
       >
         <Coins :size="13" />
-        工程量造价
+        造价
+      </button>
+      <button
+        class="tab-btn"
+        :class="{ active: workbenchState.rightTab === 'copilot' }"
+        @click="workbenchState.rightTab = 'copilot'"
+      >
+        <Bot :size="13" />
+        AI / 约束
+        <span v-if="workbenchState.pendingAiPatches.length > 0" class="pending-pill">
+          {{ workbenchState.pendingAiPatches.length }}
+        </span>
       </button>
     </div>
 
@@ -43,6 +55,7 @@ import CostBreakdownTab from "./CostBreakdownTab.vue";
       <FourAxisAuditTab v-show="workbenchState.rightTab === 'audit'" />
       <PatchEditorTab v-show="workbenchState.rightTab === 'patch'" />
       <CostBreakdownTab v-show="workbenchState.rightTab === 'cost'" />
+      <AiCopilotTab v-show="workbenchState.rightTab === 'copilot'" />
     </div>
   </aside>
 </template>
@@ -64,7 +77,7 @@ import CostBreakdownTab from "./CostBreakdownTab.vue";
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   flex-shrink: 0;
 }
 
@@ -99,6 +112,18 @@ import CostBreakdownTab from "./CostBreakdownTab.vue";
   height: 6px;
   border-radius: 99px;
   background: #d97706;
+}
+
+.pending-pill {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #d97706;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
 }
 
 .tab-content {

@@ -1,7 +1,7 @@
 {
   "ruleset_id": "cn-gb-baseline",
-  "version": "0.2.0",
-  "description": "工程筛查规则库。项目参考值须确认，规范条款与适用条件待核，软件控制级别不代表条文强制性。",
+  "version": "0.3.0",
+  "description": "工程筛查规则库（0.3.0 独立审校版）。项目参考值须确认，规范条款已逐条审校并冻结来源类别、审校状态、强条属性与适用条件；软件控制级别不代表条文强制性。",
   "rules": [
     {
       "rule_id": "water.min_service_pressure",
@@ -9,6 +9,7 @@
       "standard": "项目筛查参考",
       "clause": "最低服务水压",
       "effective_from": "2026-12-23",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "Project",
@@ -17,6 +18,11 @@
         "Normal"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": null,
+      "source_category": "ProjectReference",
+      "verification_status": "ProjectSpecific",
+      "authority_source": "项目参考值（0.1.0 独立审校隔离原误引 GB 50013 §7.1.6 / §7.2.6）",
+      "applicable_conditions": "常规给水工况；按项目接管要求、建筑层数与供水条件人工确认。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "water.min_pressure_pa",
@@ -26,7 +32,7 @@
       "unit": "Pa",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "0.14 MPa 为项目参考值，需确认接管要求、建筑层数和供水条件。",
+      "note": "0.14 MPa 为项目参考值，需确认接管要求、建筑层数和供水条件。原 0.1.0 误引 GB 50013 §7.1.6 / §7.2.6 已隔离；GB 50013-2018 实施日为 2019-08-01；GB 55026 §7.2.5 不能单独推出 0.14 MPa。",
       "boundary_disclaimer": null
     },
     {
@@ -35,6 +41,7 @@
       "standard": "项目筛查参考",
       "clause": "工作压力上限",
       "effective_from": "2026-12-23",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "Project",
@@ -45,6 +52,11 @@
         "Accident"
       ],
       "severity": "Recommended",
+      "normative_mandatory": null,
+      "source_category": "ProjectReference",
+      "verification_status": "ProjectSpecific",
+      "authority_source": "项目参考值（0.1.0 独立审校隔离原误引 GB 50013 §7.1.6 / §7.2.6）",
+      "applicable_conditions": "常规、消防与事故工况；需按管材公称压力与实际工况复核。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "water.max_pressure_pa",
@@ -54,7 +66,7 @@
       "unit": "Pa",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "0.60 MPa 为项目参考值，需复核管材公称压力与实际工况。",
+      "note": "0.60 MPa 为项目参考值，需复核管材公称压力与实际工况。原 0.1.0 误引 GB 50013 §7.1.6 / §7.2.6 已隔离；GB 50013-2018 实施日为 2019-08-01；GB 55026 §7.2.5 不能单独推出 0.60 MPa。",
       "boundary_disclaimer": null
     },
     {
@@ -63,6 +75,7 @@
       "standard": "项目筛查参考",
       "clause": "给水流速上限",
       "effective_from": "2026-12-23",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "Project",
@@ -71,6 +84,11 @@
         "Normal"
       ],
       "severity": "Recommended",
+      "normative_mandatory": null,
+      "source_category": "ProjectReference",
+      "verification_status": "ProjectSpecific",
+      "authority_source": "项目参考值（0.1.0 独立审校隔离原误引 GB 50013 §7.1.6 / §7.2.6）",
+      "applicable_conditions": "常规给水工况；消防等特殊工况另行复核。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "water.max_velocity_ms",
@@ -80,7 +98,7 @@
       "unit": "m/s",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "2.5 m/s 为常规给水项目参考值，消防等特殊工况另行复核。",
+      "note": "2.5 m/s 为常规给水项目参考值，消防等特殊工况另行复核。原 0.1.0 误引 GB 50013 §7.1.6 / §7.2.6 已隔离；GB 50013-2018 实施日为 2019-08-01；GB 55026 §7.2.5 不能单独推出 2.5 m/s。",
       "boundary_disclaimer": null
     },
     {
@@ -89,6 +107,7 @@
       "standard": "GB 55026-2022",
       "clause": "7.2.7",
       "effective_from": "2022-10-01",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "National",
@@ -97,6 +116,11 @@
         "Accident"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": true,
+      "source_category": "StandardClause",
+      "verification_status": "Verified",
+      "authority_source": "GB 55026-2022 发布公告及 §7.2.7 条文（强制性条文审校）",
+      "applicable_conditions": "事故工况；需一维管网模型与事故基准水量；有效用户供水量须扣除 emitter 流量，事故基准水量分母人工复核。",
       "requires_human_review": true,
       "required_capabilities": [
         "OneDimensionalNetwork",
@@ -109,7 +133,7 @@
       "unit": "ratio",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "须使用扣除 emitter 流量后的有效用户供水量；事故基准水量与有效供水量口径需人工复核。",
+      "note": "GB 55026-2022 §7.2.7 强制性条文；须使用扣除 emitter 流量后的有效用户供水量，并人工复核事故基准水量分母与有效供水量口径。",
       "boundary_disclaimer": null
     },
     {
@@ -118,6 +142,7 @@
       "standard": "GB 50014-2021",
       "clause": "5.2.4",
       "effective_from": "2021-10-01",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "National",
@@ -126,6 +151,11 @@
         "DrainageCheck"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": false,
+      "source_category": "StandardClause",
+      "verification_status": "Verified",
+      "authority_source": "GB 50014-2021 §5.2.4；住房和城乡建设部 2021 年发布公告强制性条文清单（5.2.4 非强制性条文）",
+      "applicable_conditions": "重力流污水圆管；按模型内径分档；需核对表注、管径口径与设计条件。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "drainage.max_relative_water_depth",
@@ -138,7 +168,7 @@
         200.0,
         300.0
       ],
-      "note": "按模型内径分档筛查 h/D。须复核重力流污水用途、设计条件、管径口径和表注。",
+      "note": "GB 50014-2021 §5.2.4 表列最大设计充满度（h/D）；限重力流污水圆管，按模型内径分档并核对表注与设计条件。软件控制级别为必检，但依据住建部 2021 年发布公告强制性条文清单，5.2.4 非强制性条文。",
       "boundary_disclaimer": null
     },
     {
@@ -147,6 +177,7 @@
       "standard": "GB 50014-2021",
       "clause": "5.2.4",
       "effective_from": "2021-10-01",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "National",
@@ -155,6 +186,11 @@
         "DrainageCheck"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": false,
+      "source_category": "StandardClause",
+      "verification_status": "Verified",
+      "authority_source": "GB 50014-2021 §5.2.4；住房和城乡建设部 2021 年发布公告强制性条文清单（5.2.4 非强制性条文）",
+      "applicable_conditions": "重力流污水圆管；按模型内径分档；需核对表注、管径口径与设计条件。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "drainage.max_relative_water_depth",
@@ -167,7 +203,7 @@
         350.0,
         450.0
       ],
-      "note": "按模型内径分档筛查 h/D。须复核重力流污水用途、设计条件、管径口径和表注。",
+      "note": "GB 50014-2021 §5.2.4 表列最大设计充满度（h/D）；限重力流污水圆管，按模型内径分档并核对表注与设计条件。软件控制级别为必检，但依据住建部 2021 年发布公告强制性条文清单，5.2.4 非强制性条文。",
       "boundary_disclaimer": null
     },
     {
@@ -176,6 +212,7 @@
       "standard": "GB 50014-2021",
       "clause": "5.2.4",
       "effective_from": "2021-10-01",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "National",
@@ -184,6 +221,11 @@
         "DrainageCheck"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": false,
+      "source_category": "StandardClause",
+      "verification_status": "Verified",
+      "authority_source": "GB 50014-2021 §5.2.4；住房和城乡建设部 2021 年发布公告强制性条文清单（5.2.4 非强制性条文）",
+      "applicable_conditions": "重力流污水圆管；按模型内径分档；需核对表注、管径口径与设计条件。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "drainage.max_relative_water_depth",
@@ -196,7 +238,7 @@
         500.0,
         900.0
       ],
-      "note": "按模型内径分档筛查 h/D。须复核重力流污水用途、设计条件、管径口径和表注。",
+      "note": "GB 50014-2021 §5.2.4 表列最大设计充满度（h/D）；限重力流污水圆管，按模型内径分档并核对表注与设计条件。软件控制级别为必检，但依据住建部 2021 年发布公告强制性条文清单，5.2.4 非强制性条文。",
       "boundary_disclaimer": null
     },
     {
@@ -205,6 +247,7 @@
       "standard": "GB 50014-2021",
       "clause": "5.2.4",
       "effective_from": "2021-10-01",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "National",
@@ -213,6 +256,11 @@
         "DrainageCheck"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": false,
+      "source_category": "StandardClause",
+      "verification_status": "Verified",
+      "authority_source": "GB 50014-2021 §5.2.4；住房和城乡建设部 2021 年发布公告强制性条文清单（5.2.4 非强制性条文）",
+      "applicable_conditions": "重力流污水圆管；按模型内径分档；需核对表注、管径口径与设计条件。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "drainage.max_relative_water_depth",
@@ -225,7 +273,7 @@
         1000.0,
         null
       ],
-      "note": "按模型内径分档筛查 h/D。须复核重力流污水用途、设计条件、管径口径和表注。",
+      "note": "GB 50014-2021 §5.2.4 表列最大设计充满度（h/D）；限重力流污水圆管，按模型内径分档并核对表注与设计条件。软件控制级别为必检，但依据住建部 2021 年发布公告强制性条文清单，5.2.4 非强制性条文。",
       "boundary_disclaimer": null
     },
     {
@@ -234,6 +282,7 @@
       "standard": "GB 50014-2021",
       "clause": "5.2.7",
       "effective_from": "2021-10-01",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "National",
@@ -243,6 +292,11 @@
         "DesignStorm"
       ],
       "severity": "Recommended",
+      "normative_mandatory": false,
+      "source_category": "StandardClause",
+      "verification_status": "Verified",
+      "authority_source": "GB 50014-2021 §5.2.7；住房和城乡建设部 2021 年发布公告强制性条文清单（5.2.7 非强制性条文）",
+      "applicable_conditions": "污水管道设计充满度下的最小设计流速；缺测保持 Unknown，禁止以最大/瞬时低流速代入；雨水/合流管及具体管材用途需人工复核。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "drainage.min_design_velocity_ms",
@@ -252,7 +306,7 @@
       "unit": "m/s",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "污水管道在设计充满度下的最小设计流速基线（0.60 m/s），雨水/合流管及具体管材用途需人工复核。",
+      "note": "GB 50014-2021 §5.2.7 污水管道在设计充满度下的最小设计流速基线（0.60 m/s）；依据住建部 2021 年发布公告强制性条文清单，5.2.7 非强制性条文。缺测保持 Unknown，禁止拿最大/瞬时低流速代入；雨水/合流管及具体管材用途需人工复核。",
       "boundary_disclaimer": null
     },
     {
@@ -261,6 +315,7 @@
       "standard": "项目筛查参考",
       "clause": "排水流速上限",
       "effective_from": "2026-12-23",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "Project",
@@ -270,6 +325,11 @@
         "DesignStorm"
       ],
       "severity": "Recommended",
+      "normative_mandatory": null,
+      "source_category": "ProjectReference",
+      "verification_status": "ProjectSpecific",
+      "authority_source": "项目参考值（0.1.0 独立审校隔离原误引 GB 50014 §5.2.9；非金属管对应 §5.2.5 待核）",
+      "applicable_conditions": "排水管网校核与设计暴雨工况；仅作非金属管道参考，需核实材质、试验条件与设计工况。",
       "requires_human_review": true,
       "required_capabilities": [],
       "metric_key": "drainage.max_velocity_ms",
@@ -279,7 +339,7 @@
       "unit": "m/s",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "5.0 m/s 仅作非金属管道筛查参考，须核实材料、试验及设计条件。",
+      "note": "5.0 m/s 仅作非金属管道筛查参考，须核实材料、试验及设计条件。原 0.1.0 误引 GB 50014 §5.2.9（该条讨论压力流）已隔离；非金属管对应 GB 50014 §5.2.5，需核实材质与试验条件。",
       "boundary_disclaimer": null
     },
     {
@@ -288,6 +348,7 @@
       "standard": "项目筛查参考",
       "clause": "节点零溢流",
       "effective_from": "2026-12-23",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "Project",
@@ -296,6 +357,11 @@
         "DesignStorm"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": null,
+      "source_category": "ProjectReference",
+      "verification_status": "ProjectSpecific",
+      "authority_source": "项目参考值（0.1.0 独立审校隔离原误引 GB 55027 §4.1.4/4.1.6）",
+      "applicable_conditions": "设计暴雨工况；一维管网节点溢流筛查；不能据此认定地表无积水。",
       "requires_human_review": true,
       "required_capabilities": [
         "OneDimensionalNetwork"
@@ -307,7 +373,7 @@
       "unit": "m3/s",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "设计暴雨下一维节点筛查，不能据此认定地表无积水。",
+      "note": "设计暴雨下一维节点筛查，不能据此认定地表无积水。原 0.1.0 误引 GB 55027 §4.1.4/4.1.6（涉及工业废水/污水水质）已隔离；保留一维管网能力边界。",
       "boundary_disclaimer": null
     },
     {
@@ -316,6 +382,7 @@
       "standard": "项目筛查参考",
       "clause": "道路积水深度",
       "effective_from": "2026-12-23",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "Project",
@@ -325,6 +392,11 @@
         "DrainageCheck"
       ],
       "severity": "Mandatory",
+      "normative_mandatory": null,
+      "source_category": "ProjectReference",
+      "verification_status": "ProjectSpecific",
+      "authority_source": "项目参考值（0.1.0 独立审校隔离原误引 GB 55027 §4.1.4/4.1.6；§3.4 待回查）",
+      "applicable_conditions": "设计暴雨与排水校核工况；需二维地表耦合与地表高程地形数据；待回查重现期、车道位置与退水时间。",
       "requires_human_review": true,
       "required_capabilities": [
         "Surface2dCoupling",
@@ -337,7 +409,7 @@
       "unit": "m",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "0.15 m 仅作参考，须确认重现期、车道位置、退水时间、地形与二维耦合。",
+      "note": "0.15 m 仅作参考，须确认重现期、车道位置、退水时间、地形与二维耦合。原 0.1.0 误引 GB 55027 §4.1.4/4.1.6（涉及工业废水/污水水质）已隔离；待回查 GB 55027 §3.4 及重现期/车道/退水时间，保留一维能力边界。",
       "boundary_disclaimer": "当前一维管网模型可识别节点溢流风险，但缺乏地表地形与二维漫流数据，无法判定道路实际积水深度及退水时间。"
     },
     {
@@ -346,6 +418,7 @@
       "standard": "SWMM 工程默认策略",
       "clause": "连续性检查",
       "effective_from": "2026-01-01",
+      "effective_until": null,
       "status": "Active",
       "superseded_by": null,
       "jurisdiction": "Project",
@@ -355,6 +428,11 @@
         "DrainageCheck"
       ],
       "severity": "Advisory",
+      "normative_mandatory": null,
+      "source_category": "SoftwareStrategy",
+      "verification_status": "EngineeringStrategy",
+      "authority_source": "SWMM 工程默认策略（软件连续性检查阈值，非国家规范条文）",
+      "applicable_conditions": "启用水质模块时适用；仅作软件策略参考，排除在国标强条查询之外。",
       "requires_human_review": false,
       "required_capabilities": [
         "WaterQualityEnabled"
@@ -366,7 +444,7 @@
       "unit": "%",
       "missing_input_result": "Unknown",
       "diameter_band_mm": null,
-      "note": "启用水质模块时水质连续性误差应在 ±5% 参考区间内；非国家强制规范条文。",
+      "note": "启用水质模块时水质连续性误差应在 ±5% 参考区间内；属软件策略，非国家强制规范条文，排除在国标强条查询之外。",
       "boundary_disclaimer": null
     }
   ]

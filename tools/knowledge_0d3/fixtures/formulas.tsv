@@ -1,0 +1,2 @@
+# 内置默认公式夹具为空：正例公式校对在 fixtures/synthetic/ 独立测试资料中。
+formula_id	clause_uid	expression	expected	tolerance	variables	unit	page_id	note

@@ -1,0 +1,8 @@
+{
+  "fixture": "drainage-network",
+  "dxf_entity_count": 5,
+  "xlsx_sheets": ["Manholes"],
+  "xlsx_manhole_rows": 3,
+  "geojson_entity_count": 5,
+  "geojson_unsupported_count": 1
+}

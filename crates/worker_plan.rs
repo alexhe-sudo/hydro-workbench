@@ -236,6 +236,8 @@ pub fn estimate(
     // with metrics=[] or Summary. Allow for headers, IDs and system series.
     let mut count = 0u128;
     let mut names = 0u128;
+    let mut total_by_group = [0u128; 3];
+    let mut reported_by_group = [0u128; 3];
     let ids = match &plan.selection {
         ElementSelection::All => None,
         ElementSelection::Ids(ids) => Some(
@@ -245,12 +247,15 @@ pub fn estimate(
         ),
     };
     for row in rows {
+        let g = group(&row.section, engine).unwrap();
+        total_by_group[g] += 1;
         let id = row.field(0).unwrap();
         if ids
             .as_ref()
             .is_none_or(|set| set.contains(&id.to_ascii_uppercase()))
         {
             count += 1;
+            reported_by_group[g] += 1;
             names += id.len() as u128;
         }
     }
@@ -276,11 +281,68 @@ pub fn estimate(
         .count() as u128;
     let periods = (duration / dt).ceil() as u128 + 1;
     let header = 4096 + names + 128 * count + 1056 * pollutants;
+    let native_per_period = if engine == Engine::Swmm {
+        // SWMM binary .out per period: 8B date + 15*4B system vars +
+        // subcatch*(8+p)*4 + node*(6+p)*4 + link*(5+p)*4.
+        68u128
+            .checked_add(reported_by_group[0].saturating_mul(4 * (8 + pollutants)))
+            .and_then(|v| v.checked_add(reported_by_group[1].saturating_mul(4 * (6 + pollutants))))
+            .and_then(|v| v.checked_add(reported_by_group[2].saturating_mul(4 * (5 + pollutants))))
+            .ok_or_else(|| invalid("output size overflow"))?
+    } else {
+        // EPANET ENR per period: 4 floats per node + 8 floats per link.
+        reported_by_group[1]
+            .saturating_mul(16)
+            .checked_add(reported_by_group[2].saturating_mul(32))
+            .ok_or_else(|| invalid("output size overflow"))?
+    };
     let native = periods
-        .checked_mul(80 + count * 4 * (8 + pollutants))
+        .checked_mul(native_per_period)
         .and_then(|n| header.checked_add(n))
         .ok_or_else(|| invalid("output size overflow"))?;
-    let bytes = payload.max(u64::try_from(native).map_err(|_| invalid("output size overflow"))?);
+    // Additive disk budget: simultaneously present native output + facts +
+    // chunked time-series payload (when mode != Summary) + validity bitmaps +
+    // index overhead.
+    let facts_est = 4096u128
+        .saturating_add(u128::from(all).saturating_mul(64))
+        .saturating_add(names.saturating_mul(2));
+    let chunks_est = if plan.mode == OutputMode::Summary {
+        0u128
+    } else {
+        let (node_metrics, link_metrics): (u128, u128) = if engine == Engine::Epanet {
+            (1, 1) // pressure_mpa (nodes), velocity_ms (links)
+        } else {
+            (2, 3) // depth_m, flooding_m3s (nodes); fill_ratio, velocity_ms, flow_m3s (links)
+        };
+        let nodes = total_by_group[1];
+        let links = total_by_group[2];
+        let per_period_values = nodes
+            .saturating_mul(node_metrics)
+            .saturating_add(links.saturating_mul(link_metrics))
+            .saturating_mul(4);
+        let per_period_bitmap = nodes
+            .div_ceil(8)
+            .saturating_mul(node_metrics)
+            .saturating_add(links.div_ceil(8).saturating_mul(link_metrics));
+        let values = periods
+            .checked_mul(per_period_values)
+            .ok_or_else(|| invalid("chunk output size overflow"))?;
+        let bitmap = periods
+            .checked_mul(per_period_bitmap)
+            .ok_or_else(|| invalid("chunk bitmap size overflow"))?;
+        let index_est = 4096u128
+            .saturating_add(names.saturating_mul(2))
+            .saturating_add(periods.saturating_mul(4));
+        values
+            .checked_add(bitmap)
+            .and_then(|v| v.checked_add(index_est))
+            .ok_or_else(|| invalid("chunk total size overflow"))?
+    };
+    let additive = native
+        .checked_add(facts_est)
+        .and_then(|v| v.checked_add(chunks_est))
+        .ok_or_else(|| invalid("output size overflow"))?;
+    let bytes = payload.max(u64::try_from(additive).map_err(|_| invalid("output size overflow"))?);
     if let Some(max) = limit
         && bytes > max
     {

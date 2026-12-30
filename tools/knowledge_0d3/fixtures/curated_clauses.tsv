@@ -1,0 +1,8 @@
+# 内置登记默认隔离/待核：以下条目缺少独立人工审核授权，导入时全部进入 quarantined，
+# 不进入正式内容、正式检索或规则映射。历史/地方/部分废止等正例仅在 fixtures/synthetic/ 独立测试资料中。
+clause_uid	standard_code	edition	clause_no	title	summary	explanation_summary	table_note	jurisdiction	effective_from	effective_until	status	superseded_by	normative_mandatory	source_category	verification_status	source_page	authorization_scope	authority_source	page_id	source_id
+GB55026-2022-7.2.7	GB 55026-2022	2022	7.2.7	待核登记条目（标题与文义待人工核定）	未取得独立人工审核授权与原文证据，禁止作为规范原文引用。	待人工审核。		National	2022-10-01		PendingReview		false	StandardClause	PendingReview	§7.2.7		未取得独立人工审核授权	P_55026_727	
+GB50014-2021-5.2.4	GB 50014-2021	2021	5.2.4	待核登记条目（标题与文义待人工核定）	未取得独立人工审核授权与原文证据，禁止作为规范原文引用。	待人工审核。		National	2021-10-01		PendingReview		false	StandardClause	PendingReview	表 5.2.4		未取得独立人工审核授权	P_50014_524	
+GB50014-2021-5.2.7	GB 50014-2021	2021	5.2.7	待核登记条目（标题与文义待人工核定）	未取得独立人工审核授权与原文证据，禁止作为规范原文引用。	待人工审核。		National	2021-10-01		PendingReview		false	StandardClause	PendingReview	§5.2.7		未取得独立人工审核授权	P_50014_527	
+PROJECT-REF-01	项目参考	project	REF-01	项目参考登记（非规范条文）	项目参考元数据，非标准原文；具体取值需项目确认。	非标准原文。		Project	2026-12-23		PendingReview			false	ProjectReference	PendingReview	项目参考		未取得独立人工审核授权	P_PROJECT	
+SWMM-STRATEGY-01	SWMM 工程默认策略	software	STRATEGY-01	软件策略登记（非标准原文）	软件策略，非标准规范原文；不构成标准条文。	软件策略，不构成标准条文。		Project	2026-01-01		PendingReview			false	SoftwareStrategy	PendingReview	软件策略		未取得独立人工审核授权	P_PROJECT	

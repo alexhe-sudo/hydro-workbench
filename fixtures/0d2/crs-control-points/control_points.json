@@ -1,0 +1,16 @@
+{
+  "two_point_exact": [
+    { "label": "CP1", "source_x": 0.0, "source_y": 0.0, "target_x_m": 500.0, "target_y_m": 1000.0 },
+    { "label": "CP2", "source_x": 100000.0, "source_y": 0.0, "target_x_m": 500.0, "target_y_m": 1100.0 }
+  ],
+  "three_point_valid": [
+    { "label": "CP1", "source_x": 0.0, "source_y": 0.0, "target_x_m": 500.0, "target_y_m": 1000.0 },
+    { "label": "CP2", "source_x": 100000.0, "source_y": 0.0, "target_x_m": 500.0, "target_y_m": 1100.0 },
+    { "label": "CP3", "source_x": 0.0, "source_y": 50000.0, "target_x_m": 450.01, "target_y_m": 1000.0 }
+  ],
+  "three_point_over_tolerance": [
+    { "label": "CP1", "source_x": 0.0, "source_y": 0.0, "target_x_m": 500.0, "target_y_m": 1000.0 },
+    { "label": "CP2", "source_x": 100000.0, "source_y": 0.0, "target_x_m": 500.0, "target_y_m": 1100.0 },
+    { "label": "CP_BAD", "source_x": 0.0, "source_y": 50000.0, "target_x_m": 456.0, "target_y_m": 1000.0 }
+  ]
+}

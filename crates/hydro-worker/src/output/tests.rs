@@ -8,7 +8,17 @@ fn solve_and_check(name: &str, check: impl FnOnce(&Reader)) {
     let path = |file: &str| CString::new(format!("{dir}/{file}")).unwrap();
     let inp = CString::new(format!("../../fixtures/0a2/{name}.inp")).unwrap();
     let out = path("a.out");
-    let (facts, header) = epanet::solve(&inp, &path("a.rpt"), &out, None).unwrap();
+    let solved = epanet::solve(
+        &inp,
+        &path("a.rpt"),
+        &out,
+        None,
+        hydro_domain::units::Ratio(1.0),
+        "test-model-hash",
+        false,
+    )
+    .unwrap();
+    let (facts, header) = (solved.facts, solved.header);
     assert_eq!(header, 20012);
     assert_eq!(crate::ffi::version().unwrap(), 20200);
     {
@@ -85,7 +95,16 @@ fn truncated_output_never_returns_uninitialized_enr_arrays() {
     fs::create_dir(&dir).unwrap();
     let path = |file: &str| CString::new(format!("{dir}/{file}")).unwrap();
     let out = path("a.out");
-    epanet::solve(c"../../fixtures/0a2/Net1.inp", &path("a.rpt"), &out, None).unwrap();
+    epanet::solve(
+        c"../../fixtures/0a2/Net1.inp",
+        &path("a.rpt"),
+        &out,
+        None,
+        hydro_domain::units::Ratio(1.0),
+        "test-model-hash",
+        false,
+    )
+    .unwrap();
     // Keep the real prologue and epilogue to exercise failed reads after
     // successful ENR_open. No output layout parsing in production code.
     let file = format!("{dir}/a.out");

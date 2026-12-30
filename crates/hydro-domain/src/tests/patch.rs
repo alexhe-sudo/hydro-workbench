@@ -650,6 +650,13 @@ fn schema_documents_and_all_variants_round_trip() {
         apply_preview(&d, &roundtrip, &c, &restored),
         apply_patch(&d, &p, &c)
     );
+    let mut tokenized = restored.clone();
+    tokenized.preview_token = Some("host-preview-token".into());
+    assert_eq!(tokenized.patch_hash, preview.patch_hash);
+    assert_eq!(
+        apply_preview(&d, &roundtrip, &c, &tokenized),
+        apply_patch(&d, &p, &c)
+    );
     assert!(serde_json::from_str::<PatchPlan>(r#"{"operations":[],"extra":true}"#).is_err());
     assert!(serde_json::from_str::<PatchPlan>(r#"{"operations":[{"RawEdit":"P1"}]}"#).is_err());
 }

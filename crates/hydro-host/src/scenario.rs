@@ -1,6 +1,6 @@
 use crate::{
     Execution,
-    job::run_worker_cancellable,
+    job::run_worker_cancellable_with_quota,
     protocol::{Dependency, Engine, Manifest, Request, Response, hash},
 };
 use hydro_domain::facts::ExecutionStatus;
@@ -377,12 +377,16 @@ pub fn run_cancellable<F: serde::de::DeserializeOwned>(
         directory.join("request.json"),
         serde_json::to_vec(&request)?,
     )?;
-    let execution = run_worker_cancellable(
+    if let Some(limit) = request.max_output_bytes {
+        crate::quota::ensure_directory_within(&directory, limit, "before launch")?;
+    }
+    let execution = run_worker_cancellable_with_quota(
         worker,
         &directory,
         &["solve", "request.json"],
         timeout,
         cancel,
+        request.max_output_bytes,
     )?;
     guard.disarm();
     let path = directory.join("response.json");

@@ -13,43 +13,62 @@ import {
 } from "lucide-vue-next";
 import {
   workbenchState,
+  playbackState,
+  activeGeometry,
+  activeGeometryIndex,
+  activeMetricBuffers,
+  lookupNodeDetails,
+  lookupLinkDetails,
+  refreshMetricBuffersForColorMode,
+  disposeDecoderWorker,
   setSelection,
   clearSelection,
 } from "../stores/workbench";
-import type { MapColorMode, NetworkLinkView, NetworkNodeView } from "../types/hydro";
+import { HydroNetworkLayer } from "../rendering/HydroNetworkLayer";
+import { SpatialPickIndex } from "../rendering/picking";
+import TimelinePlayer from "./TimelinePlayer.vue";
+import type { MapColorMode } from "../types/hydro";
 import { formatNumber } from "../types/hydro";
 
-interface GeoFeature {
+interface GridGeoFeature {
   type: "Feature";
-  properties: Record<string, string | number | boolean | null>;
-  geometry:
-    | { type: "Point"; coordinates: [number, number] }
-    | { type: "LineString"; coordinates: [number, number][] };
+  properties: Record<string, never>;
+  geometry: { type: "LineString"; coordinates: [number, number][] };
 }
 
-interface GeoFeatureCollection {
+interface GridGeoCollection {
   type: "FeatureCollection";
-  features: GeoFeature[];
+  features: GridGeoFeature[];
 }
 
 const mapContainer = ref<HTMLDivElement | null>(null);
 let map: maplibregl.Map | null = null;
 let mapLoaded = false;
+let hydroLayer: HydroNetworkLayer | null = null;
+let pickIndex: SpatialPickIndex | null = null;
+let lastGridGeomHash: string | null = null;
 
 const showLabels = ref(true);
 const hoverInfo = ref<{
   x: number;
   y: number;
   kind: "node" | "link";
-  node?: NetworkNodeView;
-  link?: NetworkLinkView;
+  node?: ReturnType<typeof lookupNodeDetails>;
+  link?: ReturnType<typeof lookupLinkDetails>;
 } | null>(null);
 
 // Marquee box selection state
 const boxRect = ref<{ left: number; top: number; width: number; height: number } | null>(null);
 let boxStart: { x: number; y: number } | null = null;
 
-const isSwmm = computed(() => workbenchState.networkView?.engine === "swmm");
+const activeMeta = computed(() => workbenchState.networkMeta);
+const isSwmm = computed(() => activeMeta.value?.engine === "swmm");
+const showingReport = computed(() => playbackState.displayedMode === "report_playback");
+const extremeSourceLabel = computed(() => {
+  if (!workbenchState.resultMeta) return null;
+  if (workbenchState.colorMode === "diameter") return "管径为静态属性";
+  return showingReport.value ? "报告时刻值 · 仅供回放" : "求解器内部步极值";
+});
 
 const colorModeOptions = computed<{ value: MapColorMode; label: string }[]>(() =>
   isSwmm.value
@@ -69,7 +88,7 @@ const legendItems = computed(() => {
   const mode = workbenchState.colorMode;
   if (mode === "pressure") {
     return {
-      title: "节点最小服务压力 (MPa)",
+      title: showingReport.value ? "当前节点压力 (MPa)" : "节点最小服务压力 (MPa)",
       note: "参考 GB 55026 ≥0.14 MPa / GB 50013 ≤0.60 MPa",
       stops: [
         { color: "#d63638", label: "< 0.00 (负压)" },
@@ -83,8 +102,8 @@ const legendItems = computed(() => {
   }
   if (mode === "fill_ratio") {
     return {
-      title: "管段最大充满度 (严格 h/D)",
-      note: "内部步 depth / y_full（严禁混用过水断面比）",
+      title: showingReport.value ? "当前管段充满度 (h/D)" : "管段最大充满度 (h/D)",
+      note: "水深与满管水深之比",
       stops: [
         { color: "#1d9a6c", label: "≤ 0.55 (宽裕)" },
         { color: "#2b7ec1", label: "0.55 ~ 0.75 (常规)" },
@@ -96,7 +115,7 @@ const legendItems = computed(() => {
   }
   if (mode === "velocity") {
     return {
-      title: "管段最大流速 (m/s)",
+      title: showingReport.value ? "当前管段流速 (m/s)" : "管段最大流速 (m/s)",
       note: "给水建议 ≤2.5 m/s，排水关注淤积与冲刷",
       stops: [
         { color: "#2b7ec1", label: "< 0.6 (低速)" },
@@ -120,50 +139,7 @@ const legendItems = computed(() => {
   };
 });
 
-function pressureColor(p: number | null): string {
-  if (p === null || !Number.isFinite(p)) return "#7b8fa3";
-  if (p < 0) return "#d63638";
-  if (p < 0.14) return "#ea7c1d";
-  if (p <= 0.45) return "#1d9a6c";
-  if (p <= 0.6) return "#1d74b8";
-  return "#7b3fa0";
-}
-
-function fillRatioColor(hd: number | null): string {
-  if (hd === null || !Number.isFinite(hd)) return "#8a9bae";
-  if (hd <= 0.55) return "#1d9a6c";
-  if (hd <= 0.75) return "#2b7ec1";
-  if (hd <= 0.95) return "#ea7c1d";
-  return "#d63638";
-}
-
-function velocityColor(v: number | null): string {
-  if (v === null || !Number.isFinite(v)) return "#8a9bae";
-  if (v < 0.6) return "#2b7ec1";
-  if (v <= 1.8) return "#1d9a6c";
-  if (v <= 2.5) return "#ea7c1d";
-  return "#d63638";
-}
-
-function diameterColor(d: number | null): string {
-  if (d === null || !Number.isFinite(d)) return "#8a9bae";
-  if (d <= 150) return "#5e81ac";
-  if (d <= 300) return "#2e7ab8";
-  if (d <= 600) return "#0e8f8a";
-  if (d <= 1000) return "#145388";
-  return "#1a2f4b";
-}
-
-function diameterWidth(d: number | null): number {
-  if (d === null || !Number.isFinite(d)) return 3.2;
-  if (d <= 120) return 2.8;
-  if (d <= 250) return 3.8;
-  if (d <= 500) return 5.0;
-  if (d <= 900) return 6.4;
-  return 7.8;
-}
-
-function buildGridGeoJson(bounds: [[number, number], [number, number]]): GeoFeatureCollection {
+function buildGridGeoJson(bounds: [[number, number], [number, number]]): GridGeoCollection {
   const [[minX, minY], [maxX, maxY]] = bounds;
   const spanX = Math.max(maxX - minX, 0.01);
   const spanY = Math.max(maxY - minY, 0.01);
@@ -174,7 +150,7 @@ function buildGridGeoJson(bounds: [[number, number], [number, number]]): GeoFeat
   const y0 = minY - padY;
   const y1 = maxY + padY;
   const steps = 12;
-  const features: GeoFeature[] = [];
+  const features: GridGeoFeature[] = [];
   for (let i = 0; i <= steps; i++) {
     const x = x0 + ((x1 - x0) * i) / steps;
     features.push({
@@ -192,113 +168,61 @@ function buildGridGeoJson(bounds: [[number, number], [number, number]]): GeoFeat
   return { type: "FeatureCollection", features };
 }
 
-function buildLinksGeoJson(): GeoFeatureCollection {
-  const view = workbenchState.networkView;
-  if (!view) return { type: "FeatureCollection", features: [] };
-  const selectedSet = new Set(workbenchState.selectedLinkIds);
-  const mode = workbenchState.colorMode;
+function syncStaticGeometry(shouldFit = false): void {
+  if (!map || !mapLoaded || !hydroLayer) return;
+  const geom = activeGeometry.value;
+  hydroLayer.setGeometry(geom);
+  hydroLayer.setColorMode(workbenchState.colorMode, Boolean(workbenchState.resultMeta));
 
-  const features: GeoFeature[] = view.links.map((link) => {
-    let color = "#4d6b8a";
-    if (mode === "fill_ratio") {
-      color = fillRatioColor(link.max_relative_depth);
-    } else if (mode === "velocity") {
-      color = velocityColor(link.max_velocity_ms);
-    } else if (mode === "diameter") {
-      color = diameterColor(link.diameter_mm);
-    } else if (mode === "pressure") {
-      color = link.status === "CLOSED" ? "#b4690e" : "#4b6c8d";
-    }
-    return {
-      type: "Feature",
-      properties: {
-        id: link.id,
-        kind: link.kind,
-        color,
-        width: diameterWidth(link.diameter_mm),
-        selected: selectedSet.has(link.id) ? 1 : 0,
-        extreme: link.is_extreme_target ? 1 : 0,
-        closed: link.status === "CLOSED" ? 1 : 0,
-        label: link.diameter_mm ? `${link.id} · DN${Math.round(link.diameter_mm)}` : link.id,
-      },
-      geometry: {
-        type: "LineString",
-        coordinates: link.coordinates,
-      },
-    };
-  });
-  return { type: "FeatureCollection", features };
+  if (!geom) {
+    pickIndex = null;
+    lastGridGeomHash = null;
+    const gridSrc = map.getSource("hydro-grid") as maplibregl.GeoJSONSource | undefined;
+    if (gridSrc) gridSrc.setData({ type: "FeatureCollection", features: [] });
+    return;
+  }
+
+  if (lastGridGeomHash !== geom.meta.geometry_hash) {
+    pickIndex = new SpatialPickIndex(geom);
+    lastGridGeomHash = geom.meta.geometry_hash;
+    const gridSrc = map.getSource("hydro-grid") as maplibregl.GeoJSONSource | undefined;
+    if (gridSrc) gridSrc.setData(buildGridGeoJson(geom.meta.bounds));
+    if (shouldFit) fitToNetwork();
+  }
 }
 
-function buildNodesGeoJson(): GeoFeatureCollection {
-  const view = workbenchState.networkView;
-  if (!view) return { type: "FeatureCollection", features: [] };
-  const selectedSet = new Set(workbenchState.selectedNodeIds);
-  const mode = workbenchState.colorMode;
-
-  const features: GeoFeature[] = view.nodes.map((node) => {
-    let color = "#2c4c6e";
-    let radius = 6.2;
-    if (node.kind === "reservoir" || node.kind === "tank") {
-      color = "#0e5a96";
-      radius = 8.5;
-    } else if (node.kind === "outfall") {
-      color = "#0e8f8a";
-      radius = 8.2;
-    } else if (node.kind === "storage") {
-      color = "#546e8a";
-      radius = 8.0;
-    } else if (view.engine === "epanet" && mode === "pressure") {
-      color = pressureColor(node.min_pressure_mpa);
-    } else if (view.engine === "swmm" && (node.max_flooding_m3s ?? 0) > 1e-6) {
-      color = "#d63638";
-      radius = 8.0;
-    } else if (view.has_results) {
-      color = "#3b658c";
-    }
-    return {
-      type: "Feature",
-      properties: {
-        id: node.id,
-        kind: node.kind,
-        color,
-        radius,
-        selected: selectedSet.has(node.id) ? 1 : 0,
-        extreme: node.is_extreme_target ? 1 : 0,
-        flooding: (node.max_flooding_m3s ?? 0) > 1e-6 ? 1 : 0,
-      },
-      geometry: {
-        type: "Point",
-        coordinates: node.map_coord,
-      },
-    };
-  });
-  return { type: "FeatureCollection", features };
+function syncDynamicMetrics(): void {
+  if (!hydroLayer) return;
+  const buf = activeMetricBuffers.value;
+  if (!buf) return;
+  hydroLayer.updateNodeMetric(buf.nodeValues, buf.nodeValid, true, buf.nodeFlooding);
+  hydroLayer.updateLinkMetric(buf.linkValues, buf.linkValid, false);
 }
 
-function syncSources(shouldFit = false): void {
-  if (!map || !mapLoaded) return;
-  const view = workbenchState.networkView;
-  const gridSrc = map.getSource("hydro-grid") as maplibregl.GeoJSONSource | undefined;
-  const linkSrc = map.getSource("hydro-links") as maplibregl.GeoJSONSource | undefined;
-  const nodeSrc = map.getSource("hydro-nodes") as maplibregl.GeoJSONSource | undefined;
-
-  if (gridSrc) {
-    gridSrc.setData(
-      view ? buildGridGeoJson(view.bounds) : { type: "FeatureCollection", features: [] }
-    );
+function syncHighlights(): void {
+  if (!hydroLayer) return;
+  const idx = activeGeometryIndex.value;
+  if (!idx) return;
+  const selNodes: number[] = [];
+  for (const id of workbenchState.selectedNodeIds) {
+    const i = idx.nodeIdToIndex.get(id);
+    if (i !== undefined) selNodes.push(i);
   }
-  if (linkSrc) linkSrc.setData(buildLinksGeoJson());
-  if (nodeSrc) nodeSrc.setData(buildNodesGeoJson());
-
-  if (shouldFit && view) {
-    fitToNetwork();
+  const selLinks: number[] = [];
+  for (const id of workbenchState.selectedLinkIds) {
+    const i = idx.linkIdToIndex.get(id);
+    if (i !== undefined) selLinks.push(i);
   }
+  const summary = workbenchState.resultMeta?.summary;
+  const extNode = summary?.extreme_node_id ? (idx.nodeIdToIndex.get(summary.extreme_node_id) ?? null) : null;
+  const extLink = summary?.extreme_link_id ? (idx.linkIdToIndex.get(summary.extreme_link_id) ?? null) : null;
+  hydroLayer.updateHighlights(selNodes, selLinks, extNode, extLink);
 }
 
 function fitToNetwork(): void {
-  if (!map || !workbenchState.networkView) return;
-  const [[rawMinX, rawMinY], [rawMaxX, rawMaxY]] = workbenchState.networkView.bounds;
+  const bounds = activeGeometry.value?.meta.bounds ?? activeMeta.value?.bounds;
+  if (!map || !bounds) return;
+  const [[rawMinX, rawMinY], [rawMaxX, rawMaxY]] = bounds;
   if (
     !Number.isFinite(rawMinX) ||
     !Number.isFinite(rawMinY) ||
@@ -372,21 +296,17 @@ function onPointerUp(): void {
 
   if (width < 6 && height < 6) return;
   suppressNextClick = true;
-  const bbox: [maplibregl.PointLike, maplibregl.PointLike] = [
-    [left, top],
-    [left + width, top + height],
-  ];
-  const features = map.queryRenderedFeatures(bbox, {
-    layers: ["links-hit", "nodes-circle"],
-  });
-  const nodeIds: string[] = [];
-  const linkIds: string[] = [];
-  for (const f of features) {
-    const id = String(f.properties?.id ?? "");
-    if (!id) continue;
-    if (f.layer.id === "nodes-circle") nodeIds.push(id);
-    else linkIds.push(id);
-  }
+  if (!pickIndex || !activeGeometryIndex.value) return;
+  const { nodeIndices, linkIndices } = pickIndex.pickBox(
+    left,
+    top,
+    left + width,
+    top + height,
+    map
+  );
+  const idx = activeGeometryIndex.value;
+  const nodeIds = nodeIndices.map((i) => idx.nodeIds[i]);
+  const linkIds = linkIndices.map((i) => idx.linkIds[i]);
   setSelection(nodeIds, linkIds);
   if (nodeIds.length > 0 || linkIds.length > 0) {
     workbenchState.rightTab = "patch";
@@ -416,6 +336,16 @@ onMounted(() => {
 
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
 
+  const canvas = map.getCanvas();
+  canvas.addEventListener("webglcontextlost", (ev) => {
+    ev.preventDefault();
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    if (!map || !hydroLayer) return;
+    const gl = canvas.getContext("webgl2");
+    if (gl) hydroLayer.handleContextRestored(gl);
+  });
+
   map.on("load", () => {
     if (!map) return;
     mapLoaded = true;
@@ -424,15 +354,6 @@ onMounted(() => {
       type: "geojson",
       data: { type: "FeatureCollection", features: [] },
     });
-    map.addSource("hydro-links", {
-      type: "geojson",
-      data: { type: "FeatureCollection", features: [] },
-    });
-    map.addSource("hydro-nodes", {
-      type: "geojson",
-      data: { type: "FeatureCollection", features: [] },
-    });
-
     map.addLayer({
       id: "grid-lines",
       type: "line",
@@ -440,112 +361,30 @@ onMounted(() => {
       paint: { "line-color": "#e1e8f0", "line-width": 1 },
     });
 
-    // Invisible wide hit area for effortless pipe clicking & marquee selection
-    map.addLayer({
-      id: "links-hit",
-      type: "line",
-      source: "hydro-links",
-      paint: { "line-color": "rgba(0,0,0,0)", "line-width": 14 },
-    });
+    hydroLayer = new HydroNetworkLayer();
+    map.addLayer(hydroLayer);
 
-    map.addLayer({
-      id: "links-selected-halo",
-      type: "line",
-      source: "hydro-links",
-      filter: ["==", ["get", "selected"], 1],
-      paint: {
-        "line-color": "#f59e0b",
-        "line-width": ["+", ["get", "width"], 6],
-        "line-opacity": 0.45,
-      },
-      layout: { "line-cap": "round" },
-    });
+    syncStaticGeometry(true);
+    syncDynamicMetrics();
+    syncHighlights();
 
-    map.addLayer({
-      id: "links-line",
-      type: "line",
-      source: "hydro-links",
-      paint: {
-        "line-color": ["get", "color"],
-        "line-width": ["get", "width"],
-        "line-opacity": 0.92,
-      },
-      layout: { "line-cap": "round", "line-join": "round" },
-    });
-
-    map.addLayer({
-      id: "links-extreme-dash",
-      type: "line",
-      source: "hydro-links",
-      filter: ["==", ["get", "extreme"], 1],
-      paint: {
-        "line-color": "#c23636",
-        "line-width": 2.2,
-        "line-dasharray": [2, 2],
-      },
-    });
-
-    map.addLayer({
-      id: "nodes-extreme-ring",
-      type: "circle",
-      source: "hydro-nodes",
-      filter: ["any", ["==", ["get", "extreme"], 1], ["==", ["get", "flooding"], 1]],
-      paint: {
-        "circle-radius": 13,
-        "circle-color": "rgba(214, 54, 56, 0.14)",
-        "circle-stroke-color": "#d63638",
-        "circle-stroke-width": 1.6,
-      },
-    });
-
-    map.addLayer({
-      id: "nodes-selected-ring",
-      type: "circle",
-      source: "hydro-nodes",
-      filter: ["==", ["get", "selected"], 1],
-      paint: {
-        "circle-radius": 11.5,
-        "circle-color": "rgba(245, 158, 11, 0.22)",
-        "circle-stroke-color": "#d97706",
-        "circle-stroke-width": 2.2,
-      },
-    });
-
-    map.addLayer({
-      id: "nodes-circle",
-      type: "circle",
-      source: "hydro-nodes",
-      paint: {
-        "circle-radius": ["get", "radius"],
-        "circle-color": ["get", "color"],
-        "circle-stroke-color": "#ffffff",
-        "circle-stroke-width": 1.8,
-      },
-    });
-
-    // Note: without external glyph server, MapLibre symbol text requires glyphs.
-    // We keep labels crisp via HTML/DOM tooltip & optional badge overlays rather than relying on remote font PBFs!
-    syncSources(true);
-
-    // Click handler for single element selection
     map.on("click", (ev) => {
       if (suppressNextClick) {
         suppressNextClick = false;
         return;
       }
-      if (!map || workbenchState.interactionMode === "box") return;
-      const hits = map.queryRenderedFeatures(ev.point, {
-        layers: ["nodes-circle", "links-hit"],
-      });
-      if (hits.length === 0) {
+      if (!map || workbenchState.interactionMode === "box" || !pickIndex || !activeGeometryIndex.value) {
+        return;
+      }
+      const hit = pickIndex.pickPoint(ev.point.x, ev.point.y, map);
+      if (!hit) {
         clearSelection();
         return;
       }
-      const top = hits[0];
-      const id = String(top.properties?.id ?? "");
-      if (!id) return;
+      const idx = activeGeometryIndex.value;
       const multi = ev.originalEvent.ctrlKey || ev.originalEvent.metaKey;
-      if (top.layer.id === "nodes-circle") {
+      if (hit.kind === "node") {
+        const id = idx.nodeIds[hit.index];
         const nextNodes = multi
           ? workbenchState.selectedNodeIds.includes(id)
             ? workbenchState.selectedNodeIds.filter((x) => x !== id)
@@ -553,6 +392,7 @@ onMounted(() => {
           : [id];
         setSelection(nextNodes, multi ? workbenchState.selectedLinkIds : []);
       } else {
+        const id = idx.linkIds[hit.index];
         const nextLinks = multi
           ? workbenchState.selectedLinkIds.includes(id)
             ? workbenchState.selectedLinkIds.filter((x) => x !== id)
@@ -563,31 +403,23 @@ onMounted(() => {
     });
 
     map.on("mousemove", (ev) => {
-      if (!map || boxStart || !workbenchState.networkView) {
+      if (!map || boxStart || !pickIndex) {
         hoverInfo.value = null;
         return;
       }
-      const hits = map.queryRenderedFeatures(ev.point, {
-        layers: ["nodes-circle", "links-hit"],
-      });
-      if (hits.length === 0) {
+      const hit = pickIndex.pickPoint(ev.point.x, ev.point.y, map);
+      if (!hit) {
         map.getCanvas().style.cursor = workbenchState.interactionMode === "box" ? "crosshair" : "";
         hoverInfo.value = null;
         return;
       }
       map.getCanvas().style.cursor = "pointer";
-      const top = hits[0];
-      const id = String(top.properties?.id ?? "");
-      if (top.layer.id === "nodes-circle") {
-        const node = workbenchState.networkView.nodes.find((n) => n.id === id);
-        if (node) {
-          hoverInfo.value = { x: ev.point.x, y: ev.point.y, kind: "node", node };
-        }
+      if (hit.kind === "node") {
+        const node = lookupNodeDetails(hit.index);
+        if (node) hoverInfo.value = { x: ev.point.x, y: ev.point.y, kind: "node", node };
       } else {
-        const link = workbenchState.networkView.links.find((l) => l.id === id);
-        if (link) {
-          hoverInfo.value = { x: ev.point.x, y: ev.point.y, kind: "link", link };
-        }
+        const link = lookupLinkDetails(hit.index);
+        if (link) hoverInfo.value = { x: ev.point.x, y: ev.point.y, kind: "link", link };
       }
     });
 
@@ -603,26 +435,40 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener("mousemove", onPointerMove);
   window.removeEventListener("mouseup", onPointerUp);
+  disposeDecoderWorker();
   map?.remove();
   map = null;
+  hydroLayer = null;
+  pickIndex = null;
+});
+
+watch(activeGeometry, (next, prev) => {
+  const geomChanged = next?.meta.geometry_hash !== prev?.meta.geometry_hash || !prev;
+  syncStaticGeometry(geomChanged);
+  syncDynamicMetrics();
+  syncHighlights();
+});
+
+watch(activeMetricBuffers, () => {
+  syncDynamicMetrics();
 });
 
 watch(
-  () => workbenchState.networkView,
-  (next, prev) => {
-    const scenarioChanged = next?.scenario_id !== prev?.scenario_id || !prev;
-    syncSources(scenarioChanged);
+  () => workbenchState.colorMode,
+  (mode) => {
+    hydroLayer?.setColorMode(mode, Boolean(workbenchState.resultMeta));
+    refreshMetricBuffersForColorMode();
   }
 );
 
 watch(
   () => [
-    workbenchState.colorMode,
     workbenchState.selectedNodeIds,
     workbenchState.selectedLinkIds,
+    workbenchState.resultMeta?.run_id,
   ],
   () => {
-    syncSources(false);
+    syncHighlights();
   },
   { deep: true }
 );
@@ -660,7 +506,7 @@ const tooltipStyle = computed(() => {
 });
 
 const rawCoordDecimals = computed(() =>
-  workbenchState.networkView?.coord_mode === "geographic" ? 5 : 2
+  activeMeta.value?.coord_mode === "geographic" ? 5 : 2
 );
 
 // Compute simple screen-space badge positions for top extreme node/link or small networks when showLabels is true
@@ -734,7 +580,7 @@ const selectedSummary = computed(() => {
         </button>
       </div>
 
-      <div v-if="workbenchState.networkView" class="tool-group card">
+      <div v-if="activeMeta" class="tool-group card">
         <span class="color-label">着色指标</span>
         <button
           v-for="opt in colorModeOptions"
@@ -753,24 +599,31 @@ const selectedSummary = computed(() => {
       </div>
     </div>
 
-    <!-- Coordinate & result provenance bar -->
-    <div v-if="workbenchState.networkView" class="coord-banner">
-      <Compass :size="12" />
-      <span>{{ workbenchState.networkView.coord_note }}</span>
-      <template v-if="workbenchState.networkView.extreme_source_label">
-        <span class="dot">•</span>
-        <span class="source-tag">{{ workbenchState.networkView.extreme_source_label }}</span>
-      </template>
-    </div>
+    <div class="map-footer">
+      <!-- Coordinate & result provenance bar -->
+      <div v-if="activeMeta" class="coord-banner">
+        <template v-if="activeMeta.coord_note">
+          <Compass :size="12" />
+          <span>{{ activeMeta.coord_note }}</span>
+        </template>
+        <template v-if="extremeSourceLabel">
+          <span v-if="activeMeta.coord_note" class="dot">•</span>
+          <span class="source-tag">{{ extremeSourceLabel }}</span>
+        </template>
+      </div>
 
-    <!-- Dynamic hydraulic legend -->
-    <div v-if="workbenchState.networkView" class="map-legend card">
-      <div class="legend-title">{{ legendItems.title }}</div>
-      <div class="legend-note">{{ legendItems.note }}</div>
-      <div class="legend-stops">
-        <div v-for="stop in legendItems.stops" :key="stop.label" class="legend-row">
-          <span class="swatch" :style="{ background: stop.color }" />
-          <span>{{ stop.label }}</span>
+      <!-- Timeline player for chunked hydraulic playback -->
+      <TimelinePlayer />
+
+      <!-- Dynamic hydraulic legend -->
+      <div v-if="activeMeta" class="map-legend card">
+        <div class="legend-title">{{ legendItems.title }}</div>
+        <div class="legend-note">{{ legendItems.note }}</div>
+        <div class="legend-stops">
+          <div v-for="stop in legendItems.stops" :key="stop.label" class="legend-row">
+            <span class="swatch" :style="{ background: stop.color }" />
+            <span>{{ stop.label }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -826,14 +679,16 @@ const selectedSummary = computed(() => {
         <div class="tt-grid num">
           <span class="tt-k">起止节点</span>
           <span class="mono">{{ hoverInfo.link.from }} → {{ hoverInfo.link.to }}</span>
-          <span class="tt-k">管径 / 断面</span>
+          <span class="tt-k">管径</span>
           <span>
-            {{ hoverInfo.link.diameter_mm ? `DN ${formatNumber(hoverInfo.link.diameter_mm, 1)} mm` : hoverInfo.link.shape ?? "—" }}
+            {{ hoverInfo.link.diameter_mm ? `DN ${formatNumber(hoverInfo.link.diameter_mm, 1)} mm` : "—" }}
           </span>
           <span class="tt-k">管长</span>
           <span>{{ formatNumber(hoverInfo.link.length_m, 1) }} m</span>
-          <span class="tt-k">粗糙度 / n</span>
-          <span class="mono">{{ hoverInfo.link.roughness_raw ?? "—" }}</span>
+          <template v-if="hoverInfo.link.status">
+            <span class="tt-k">状态</span>
+            <span class="mono">{{ hoverInfo.link.status }}</span>
+          </template>
           <template v-if="hoverInfo.link.max_velocity_ms !== null">
             <span class="tt-k">最大流速</span>
             <span>{{ formatNumber(hoverInfo.link.max_velocity_ms, 2) }} m/s</span>
@@ -849,7 +704,7 @@ const selectedSummary = computed(() => {
     </div>
 
     <!-- Empty state overlay -->
-    <div v-if="!workbenchState.networkView" class="map-empty">
+    <div v-if="!activeMeta" class="map-empty">
       <div class="empty-card card">
         <Info :size="20" class="empty-ico" />
         <h3>给排水管网工程视图就绪</h3>
@@ -977,15 +832,31 @@ const selectedSummary = computed(() => {
   background: #b45309;
 }
 
-.coord-banner {
+.map-footer {
   position: absolute;
+  left: 10px;
   bottom: 10px;
   right: 52px;
+  display: grid;
+  grid-template-columns: minmax(0, 222px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+  pointer-events: none;
+  z-index: 10;
+  container-type: inline-size;
+}
+
+.coord-banner {
+  grid-area: 1 / 2;
+  justify-self: end;
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 99px;
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--border);
   font-size: 11px;
@@ -1004,11 +875,9 @@ const selectedSummary = computed(() => {
 }
 
 .map-legend {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
+  grid-area: 1 / 1;
   padding: 8px 10px;
-  width: 222px;
+  width: 100%;
   background: rgba(255, 255, 255, 0.95);
   z-index: 10;
 }

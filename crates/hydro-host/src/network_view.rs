@@ -112,6 +112,392 @@ struct RawLink {
     status: Option<String>,
 }
 
+/// 公共几何提取产物：供 JSON `network-view` 与二进制 `network-geometry` 共享同一套
+/// 坐标投影、拓扑顺序与对象索引，避免双套实现漂移。
+#[derive(Debug, Clone)]
+pub struct ExtractedNode {
+    pub id: String,
+    pub kind: &'static str,
+    pub map_coord: [f64; 2],
+    pub raw_coord: Option<[f64; 2]>,
+    pub elevation_m: Option<f64>,
+    pub base_demand_raw: Option<String>,
+    pub base_demand_m3s: Option<f64>,
+    pub max_depth_m: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExtractedLink {
+    pub id: String,
+    pub kind: &'static str,
+    pub from: String,
+    pub to: String,
+    pub from_index: u32,
+    pub to_index: u32,
+    pub length_m: Option<f64>,
+    pub diameter_mm: Option<f64>,
+    pub shape: Option<String>,
+    pub roughness_raw: Option<String>,
+    pub status: Option<String>,
+    pub is_circular: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExtractedNetworkGeometry {
+    pub engine: &'static str,
+    pub unit_system: String,
+    pub flow_unit: String,
+    pub headloss_or_routing: String,
+    pub coord_mode: CoordMode,
+    pub coord_note: String,
+    pub bounds: [[f64; 2]; 2],
+    pub nodes: Vec<ExtractedNode>,
+    pub links: Vec<ExtractedLink>,
+    /// Optional per-link intermediate polyline vertices in `map_coord` space (1:1 with `links`).
+    pub link_vertices: Vec<Vec<[f64; 2]>>,
+}
+
+/// 从 `HydroModel` 直接提取确定性顺序的静态几何与拓扑索引（绝不依赖 `HashMap` 遍历顺序，
+/// 也不读取 `facts.json`）。
+pub fn extract_network_geometry(model: &HydroModel) -> ExtractedNetworkGeometry {
+    extract_network_geometry_inner(model, None)
+}
+
+/// 从 `InpDocument` + `HydroModel` 提取静态几何、拓扑索引以及 `[VERTICES]` 中间折线顶点。
+pub fn extract_network_geometry_from_doc(
+    doc: &hydro_domain::inp::InpDocument,
+    model: &HydroModel,
+) -> ExtractedNetworkGeometry {
+    let mut raw_vertices: HashMap<String, Vec<[f64; 2]>> = HashMap::new();
+    for row in doc.rows("VERTICES") {
+        let Some(link_id) = row.field(0) else {
+            continue;
+        };
+        let (Some(xs), Some(ys)) = (row.field(1), row.field(2)) else {
+            continue;
+        };
+        if let (Ok(x), Ok(y)) = (xs.parse::<f64>(), ys.parse::<f64>())
+            && x.is_finite()
+            && y.is_finite()
+        {
+            raw_vertices
+                .entry(link_id.to_ascii_uppercase())
+                .or_default()
+                .push([x, y]);
+        }
+    }
+    extract_network_geometry_inner(model, Some(&raw_vertices))
+}
+
+fn extract_network_geometry_inner(
+    model: &HydroModel,
+    raw_link_vertices: Option<&HashMap<String, Vec<[f64; 2]>>>,
+) -> ExtractedNetworkGeometry {
+    match model {
+        HydroModel::Epanet(epanet) => {
+            let mut raw_nodes = Vec::with_capacity(
+                epanet.junctions.len() + epanet.reservoirs.len() + epanet.tanks.len(),
+            );
+            for j in &epanet.junctions {
+                raw_nodes.push(RawNode {
+                    id: j.id.clone(),
+                    kind: "junction",
+                    is_source: false,
+                    elevation_m: Some(j.elevation.si.0),
+                    base_demand_raw: j.demand.as_ref().map(|d| d.raw.clone()),
+                    base_demand_m3s: j.demand.as_ref().map(|d| d.si.0),
+                    max_depth_m: None,
+                });
+            }
+            for r in &epanet.reservoirs {
+                raw_nodes.push(RawNode {
+                    id: r.id.clone(),
+                    kind: "reservoir",
+                    is_source: true,
+                    elevation_m: Some(r.head.si.0),
+                    base_demand_raw: None,
+                    base_demand_m3s: None,
+                    max_depth_m: None,
+                });
+            }
+            for t in &epanet.tanks {
+                raw_nodes.push(RawNode {
+                    id: t.id.clone(),
+                    kind: "tank",
+                    is_source: true,
+                    elevation_m: Some(t.elevation.si.0),
+                    base_demand_raw: None,
+                    base_demand_m3s: None,
+                    max_depth_m: Some(t.max_level.si.0),
+                });
+            }
+            let mut raw_links =
+                Vec::with_capacity(epanet.pipes.len() + epanet.pumps.len() + epanet.valves.len());
+            for p in &epanet.pipes {
+                raw_links.push(RawLink {
+                    id: p.id.clone(),
+                    kind: "pipe",
+                    from: p.from.clone(),
+                    to: p.to.clone(),
+                    length_m: Some(p.length.si.0),
+                    diameter_mm: Some(p.diameter.si.0),
+                    shape: Some("CIRCULAR".to_owned()),
+                    roughness_raw: Some(p.roughness.raw.clone()),
+                    status: Some(match p.status {
+                        Some(PipeStatus::Closed) => "CLOSED".to_owned(),
+                        Some(PipeStatus::CheckValve) => "CV".to_owned(),
+                        Some(PipeStatus::Open) | None => "OPEN".to_owned(),
+                    }),
+                });
+            }
+            for p in &epanet.pumps {
+                raw_links.push(RawLink {
+                    id: p.id.clone(),
+                    kind: "pump",
+                    from: p.from.clone(),
+                    to: p.to.clone(),
+                    length_m: None,
+                    diameter_mm: None,
+                    shape: None,
+                    roughness_raw: p.head_curve.clone(),
+                    status: None,
+                });
+            }
+            for v in &epanet.valves {
+                raw_links.push(RawLink {
+                    id: v.id.clone(),
+                    kind: "valve",
+                    from: v.from.clone(),
+                    to: v.to.clone(),
+                    length_m: None,
+                    diameter_mm: Some(v.diameter.si.0),
+                    shape: Some(format!("{:?}", v.kind).to_ascii_uppercase()),
+                    roughness_raw: Some(v.setting.raw.clone()),
+                    status: None,
+                });
+            }
+            finalize_extracted_geometry(
+                "epanet",
+                format!("{:?}", epanet.options.units.system()),
+                format!("{:?}", epanet.options.units),
+                format!("{:?}", epanet.options.headloss),
+                raw_nodes,
+                raw_links,
+                &epanet.coordinates,
+                raw_link_vertices,
+            )
+        }
+        HydroModel::Swmm(swmm) => {
+            let mut raw_nodes =
+                Vec::with_capacity(swmm.junctions.len() + swmm.storage.len() + swmm.outfalls.len());
+            for j in &swmm.junctions {
+                raw_nodes.push(RawNode {
+                    id: j.id.clone(),
+                    kind: "junction",
+                    is_source: false,
+                    elevation_m: Some(j.invert.si.0),
+                    base_demand_raw: None,
+                    base_demand_m3s: None,
+                    max_depth_m: j.max_depth.as_ref().map(|d| d.si.0),
+                });
+            }
+            for s in &swmm.storage {
+                raw_nodes.push(RawNode {
+                    id: s.id.clone(),
+                    kind: "storage",
+                    is_source: false,
+                    elevation_m: Some(s.invert.si.0),
+                    base_demand_raw: None,
+                    base_demand_m3s: None,
+                    max_depth_m: Some(s.max_depth.si.0),
+                });
+            }
+            for o in &swmm.outfalls {
+                raw_nodes.push(RawNode {
+                    id: o.id.clone(),
+                    kind: "outfall",
+                    is_source: false,
+                    elevation_m: Some(o.invert.si.0),
+                    base_demand_raw: None,
+                    base_demand_m3s: None,
+                    max_depth_m: None,
+                });
+            }
+            let xsec_by_id: HashMap<String, (&Shape, Option<f64>)> = swmm
+                .xsections
+                .iter()
+                .map(|x| {
+                    (
+                        x.id.to_ascii_uppercase(),
+                        (&x.shape, x.diameter().map(|d| d.0)),
+                    )
+                })
+                .collect();
+            let mut raw_links = Vec::with_capacity(
+                swmm.conduits.len() + swmm.pumps.len() + swmm.orifices.len() + swmm.weirs.len(),
+            );
+            for c in &swmm.conduits {
+                let key = c.id.to_ascii_uppercase();
+                let (shape, diameter_mm) = xsec_by_id
+                    .get(&key)
+                    .map(|(s, d)| (Some(format!("{s:?}")), *d))
+                    .unwrap_or((None, None));
+                raw_links.push(RawLink {
+                    id: c.id.clone(),
+                    kind: "conduit",
+                    from: c.from.clone(),
+                    to: c.to.clone(),
+                    length_m: Some(c.length.si.0),
+                    diameter_mm,
+                    shape,
+                    roughness_raw: Some(c.roughness.raw.clone()),
+                    status: None,
+                });
+            }
+            for p in &swmm.pumps {
+                raw_links.push(RawLink {
+                    id: p.id.clone(),
+                    kind: "pump",
+                    from: p.from.clone(),
+                    to: p.to.clone(),
+                    length_m: None,
+                    diameter_mm: None,
+                    shape: None,
+                    roughness_raw: Some(p.curve.clone()),
+                    status: p.status.clone(),
+                });
+            }
+            for o in &swmm.orifices {
+                raw_links.push(RawLink {
+                    id: o.id.clone(),
+                    kind: "orifice",
+                    from: o.from.clone(),
+                    to: o.to.clone(),
+                    length_m: None,
+                    diameter_mm: None,
+                    shape: Some(o.kind.clone()),
+                    roughness_raw: None,
+                    status: None,
+                });
+            }
+            for w in &swmm.weirs {
+                raw_links.push(RawLink {
+                    id: w.id.clone(),
+                    kind: "weir",
+                    from: w.from.clone(),
+                    to: w.to.clone(),
+                    length_m: None,
+                    diameter_mm: None,
+                    shape: Some(w.kind.clone()),
+                    roughness_raw: None,
+                    status: None,
+                });
+            }
+            finalize_extracted_geometry(
+                "swmm",
+                format!("{:?}", swmm.options.flow_units.system()),
+                format!("{:?}", swmm.options.flow_units),
+                swmm.options
+                    .flow_routing
+                    .clone()
+                    .unwrap_or_else(|| "KINWAVE".to_owned()),
+                raw_nodes,
+                raw_links,
+                &swmm.coordinates,
+                raw_link_vertices,
+            )
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_extracted_geometry(
+    engine: &'static str,
+    unit_system: String,
+    flow_unit: String,
+    headloss_or_routing: String,
+    raw_nodes: Vec<RawNode>,
+    raw_links: Vec<RawLink>,
+    coordinates: &[Coordinate],
+    raw_link_vertices: Option<&HashMap<String, Vec<[f64; 2]>>>,
+) -> ExtractedNetworkGeometry {
+    let (coord_mode, coord_note, raw_coords, map_coords, mut bounds, transform) =
+        resolve_coordinates_with_transform(&raw_nodes, &raw_links, coordinates);
+    let mut node_index_by_key: HashMap<String, u32> = HashMap::with_capacity(raw_nodes.len());
+    let mut nodes = Vec::with_capacity(raw_nodes.len());
+    for (idx, n) in raw_nodes.into_iter().enumerate() {
+        let key = n.id.to_ascii_uppercase();
+        node_index_by_key.entry(key.clone()).or_insert(idx as u32);
+        nodes.push(ExtractedNode {
+            id: n.id,
+            kind: n.kind,
+            map_coord: map_coords.get(&key).copied().unwrap_or([0.0, 0.0]),
+            raw_coord: raw_coords.get(&key).copied(),
+            elevation_m: n.elevation_m,
+            base_demand_raw: n.base_demand_raw,
+            base_demand_m3s: n.base_demand_m3s,
+            max_depth_m: n.max_depth_m,
+        });
+    }
+    let mut links = Vec::with_capacity(raw_links.len());
+    let mut link_vertices = Vec::with_capacity(raw_links.len());
+    let mut all_vertex_coords: Vec<[f64; 2]> = Vec::new();
+    for l in raw_links {
+        let key = l.id.to_ascii_uppercase();
+        let from_index = node_index_by_key
+            .get(&l.from.to_ascii_uppercase())
+            .copied()
+            .unwrap_or(u32::MAX);
+        let to_index = node_index_by_key
+            .get(&l.to.to_ascii_uppercase())
+            .copied()
+            .unwrap_or(u32::MAX);
+        let is_circular = l
+            .shape
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("CIRCULAR"));
+        let projected_verts: Vec<[f64; 2]> = raw_link_vertices
+            .and_then(|m| m.get(&key))
+            .map(|pts| {
+                pts.iter()
+                    .filter_map(|&pt| transform.project(pt))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        all_vertex_coords.extend_from_slice(&projected_verts);
+        link_vertices.push(projected_verts);
+        links.push(ExtractedLink {
+            id: l.id,
+            kind: l.kind,
+            from: l.from,
+            to: l.to,
+            from_index,
+            to_index,
+            length_m: l.length_m,
+            diameter_mm: l.diameter_mm,
+            shape: l.shape,
+            roughness_raw: l.roughness_raw,
+            status: l.status,
+            is_circular,
+        });
+    }
+    if !all_vertex_coords.is_empty() {
+        bounds = compute_bounds(nodes.iter().map(|n| n.map_coord).chain(all_vertex_coords));
+    }
+    ExtractedNetworkGeometry {
+        engine,
+        unit_system,
+        flow_unit,
+        headloss_or_routing,
+        coord_mode,
+        coord_note,
+        bounds,
+        nodes,
+        links,
+        link_vertices,
+    }
+}
+
 /// 组装给水或排水工况的完整管网视图与水力结果挂载。
 #[allow(clippy::too_many_arguments)]
 pub fn build_scenario_network_view(
@@ -707,6 +1093,30 @@ fn velocity_scale(unit: &str) -> f64 {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum CoordTransform {
+    Geographic,
+    NormalizedPlanar { cx: f64, cy: f64, scale: f64 },
+    None,
+}
+
+impl CoordTransform {
+    fn project(self, raw: [f64; 2]) -> Option<[f64; 2]> {
+        if !raw[0].is_finite() || !raw[1].is_finite() {
+            return None;
+        }
+        match self {
+            Self::Geographic => Some(raw),
+            Self::NormalizedPlanar { cx, cy, scale } => {
+                let mx = (raw[0] - cx) * scale;
+                let my = (raw[1] - cy) * scale;
+                (mx.is_finite() && my.is_finite()).then_some([mx, my])
+            }
+            Self::None => None,
+        }
+    }
+}
+
 #[allow(clippy::type_complexity)]
 fn resolve_coordinates(
     raw_nodes: &[RawNode],
@@ -718,6 +1128,24 @@ fn resolve_coordinates(
     HashMap<String, [f64; 2]>,
     HashMap<String, [f64; 2]>,
     [[f64; 2]; 2],
+) {
+    let (mode, note, raw_map, map_coords, bounds, _) =
+        resolve_coordinates_with_transform(raw_nodes, raw_links, coordinates);
+    (mode, note, raw_map, map_coords, bounds)
+}
+
+#[allow(clippy::type_complexity)]
+fn resolve_coordinates_with_transform(
+    raw_nodes: &[RawNode],
+    raw_links: &[RawLink],
+    coordinates: &[Coordinate],
+) -> (
+    CoordMode,
+    String,
+    HashMap<String, [f64; 2]>,
+    HashMap<String, [f64; 2]>,
+    [[f64; 2]; 2],
+    CoordTransform,
 ) {
     let mut raw_map: HashMap<String, [f64; 2]> = HashMap::new();
     for c in coordinates {
@@ -741,6 +1169,7 @@ fn resolve_coordinates(
             raw_map,
             synthetic,
             bounds,
+            CoordTransform::None,
         );
     }
 
@@ -770,13 +1199,14 @@ fn resolve_coordinates(
         && (existing_keys.len() == 1 || (span_x > 1e-6 || span_y > 1e-6));
 
     let mut map_coords: HashMap<String, [f64; 2]> = HashMap::new();
-    let (mode, note) = if looks_geographic {
+    let (mode, note, transform) = if looks_geographic {
         for k in &existing_keys {
             map_coords.insert(k.clone(), raw_map[k]);
         }
         (
             CoordMode::Geographic,
             "使用模型原始地理经纬度坐标 (WGS84)".to_owned(),
+            CoordTransform::Geographic,
         )
     } else {
         // 保形线性归一化到赤道附近 [-0.10, 0.10]（用 min + (max - min) * 0.5 防止极大坐标溢出 Inf）
@@ -795,6 +1225,7 @@ fn resolve_coordinates(
                 raw_map,
                 synthetic,
                 bounds,
+                CoordTransform::None,
             );
         }
         for k in &existing_keys {
@@ -811,6 +1242,7 @@ fn resolve_coordinates(
                     raw_map,
                     synthetic,
                     bounds,
+                    CoordTransform::None,
                 );
             }
             map_coords.insert(k.clone(), [mx, my]);
@@ -818,6 +1250,7 @@ fn resolve_coordinates(
         (
             CoordMode::NormalizedPlanar,
             "已对平面工程坐标进行等比保形投影（悬停仍展示原始 X/Y 工程坐标）".to_owned(),
+            CoordTransform::NormalizedPlanar { cx, cy, scale },
         )
     };
 
@@ -862,7 +1295,7 @@ fn resolve_coordinates(
     }
 
     let bounds = compute_bounds(map_coords.values().copied());
-    (mode, note, raw_map, map_coords, bounds)
+    (mode, note, raw_map, map_coords, bounds, transform)
 }
 
 fn compute_synthetic_layout(

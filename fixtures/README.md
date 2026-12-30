@@ -36,6 +36,12 @@ Git 已通过 `.gitattributes` 对 `*.inp` 禁用自动换行符转换（`*.inp 
 
 | 文件 | 来源与核验内容 |
 | --- | --- |
-| `Example1.inp` | [USEPA Stormwater Management Model](https://github.com/USEPA/Stormwater-Management-Model) 官方发行包自带的 SWMM Example 1；SWMM 源码与示例按上游 README 声明为 Public Domain。原样保存，不修改任何字节。SHA-256：`B13771411BBD35EC0E30AE357B9D47536114A809235024E6183F6F04FEC3DF2E`。 |
+| `Example1.inp` | [USEPA 回归套件固定版本](https://github.com/USEPA/swmm-nrtestsuite/blob/f3fa3e903581edbf8bf7d4a1c676c9b3b326ff94/public/examples/Example1.inp)。源码包不含该文件。测试前在项目根目录运行 `./tools/prepare-example1.ps1`，可用 `-SourceFile` 指定离线副本。SHA-256 为 `B13771411BBD35EC0E30AE357B9D47536114A809235024E6183F6F04FEC3DF2E`。 |
 
 `Example1.inp` 由 `crates/hydro-worker/tests/regression_matrix.rs` 核验：单位 `CFS`/`ft`/`ft/s`，14 个节点（`node_ids[1] == "10"`）、13 条管段、36 个 3600 s 报告期；径流、演进、水质三项连续性误差均为实测值（`Balance::Measured`）；报告峰值流量 ≥ 4.63 cfs、峰值流速 ≥ 5.89 ft/s、峰值管渠相对水深 ≈ 1.0，且内部峰值不低于报告峰值。同一集成测试文件还覆盖：升径 Patch 的逐字节隔离与求解前后对比（EPANET `low.inp`、SWMM `partial.inp`）、US/SI 单位端到端换算往返、崩溃后父子进程清理与截断 `response.json` 容错、以及带本地 `[BACKDROP]` 外部依赖文件的 DDA/PDA 对比。运行 `cargo test -p hydro-worker --test regression_matrix -- --nocapture` 可查看全部实测值。
+
+## 其他测试数据
+
+- `0c2/mixed-diameters.inp` 是双管径合成算例，用于验证不同充满度限值。
+- `0d2/` 是导入、坐标转换与拓扑修复测试用的小型数据集。目录中的坐标和单价均不得用作工程依据。
+- `0d2/malformed-input/` 包含刻意构造的无效文件、外部关系和不安全的归档路径，供解析器拒绝测试。不要直接打开或解压这些文件。

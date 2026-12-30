@@ -1,0 +1,29 @@
+--- a/src/outfile/swmm_output.c
++++ b/src/outfile/swmm_output.c
+@@ -1242,3 +1242,26 @@
+     *date = getTimeValue(d, index);
+     return isfinite(*date) ? 0 : 436;
+ }
++
++// Read an element-aligned slice in the validated 52004 results layout.
++// The caller may omit trailing water-quality fields of the last element.
++int hw_smo_block(SMO_Handle handle, int period, int links, int first,
++                 float *dest, int length)
++{
++    data_t *d = handle;
++    int count, stride;
++    F_OFF offset;
++    if (!d || !dest || period < 0 || period >= d->Nperiods ||
++        (links != 0 && links != 1)) return 422;
++    count = links ? d->Nlinks : d->Nnodes;
++    stride = links ? d->LinkVars : d->NodeVars;
++    if (first < 0 || first >= count || length <= 0 ||
++        length > (F_OFF)(count - first) * stride) return 422;
++    offset = d->ResultsPos + period * d->BytesPerPeriod + 8 +
++        RECORDSIZE * ((F_OFF)d->Nsubcatch * d->SubcatchVars +
++            (links ? (F_OFF)d->Nnodes * d->NodeVars : 0) +
++            (F_OFF)first * stride);
++    if (_fseek(d->file, offset, SEEK_SET) ||
++        fread(dest, sizeof(float), length, d->file) != (size_t)length) return 436;
++    return 0;
++}

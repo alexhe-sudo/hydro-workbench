@@ -118,6 +118,14 @@
     {
       "file": "patches/04-checked-output.patch",
       "sha256": "cac2678073abf8964fcd12fe647e674f44472e87a2ef23317e44d27a4daefa0b"
+    },
+    {
+      "file": "patches/05-frame-block.patch",
+      "sha256": "b9619fc48ba345d1dc6e48a5b2699fd686d7aa2e17bf05357c63380c4f1f6b43"
+    },
+    {
+      "file": "patches/06-report-view.patch",
+      "sha256": "df8873e75097f11e79c591ce9b5974d6cde6bae4335dea8d7a25ff260fe551d4"
     }
   ]
 }

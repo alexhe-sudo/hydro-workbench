@@ -1,0 +1,8 @@
+{
+  "description": "Original P12 deleted and a brand-new unrelated pipe at (900, 900) given ID P12.",
+  "old_centroid": [50.0, 0.0],
+  "new_centroid": [900.0, 900.0],
+  "expected_remap_kind": "id_reused",
+  "expected_constraint_binding_state": "invalidated",
+  "expected_blocking_commit": true
+}

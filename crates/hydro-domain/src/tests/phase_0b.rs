@@ -1328,6 +1328,7 @@ fn report_view_model_round_trips_json_and_assigns_standard_numbering() {
                 source_basis: "规则 water.min_service_pressure".to_owned(),
             },
         ],
+        project_evidence: Default::default(),
     };
     assert_eq!(serde_json::to_value(ChartKind::Line).unwrap(), "Line");
 

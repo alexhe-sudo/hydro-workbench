@@ -1,0 +1,2 @@
+﻿rule_id	clause_uid	mapping_status	note
+synthetic.notes_values	SYN-NOTES-VALUES	verified	合成测试夹具映射，仅用于离线测试，禁止正式引用。

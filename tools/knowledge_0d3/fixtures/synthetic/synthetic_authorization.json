@@ -1,0 +1,34 @@
+{
+  "authorization_version": "synthetic-only-0d4",
+  "description": "SYNTHETIC TEST FIXTURE ONLY - independent test-only manual review authorization list. Not a real authorization. Used only with fixtures/synthetic SYN material; never merge into production.",
+  "entries": [
+    {
+      "source_id": "SYN-TEST-001",
+      "standard_code": "SYN-TEST-001",
+      "edition": "synthetic",
+      "license": "SYNTHETIC TEST FIXTURE ONLY; not a real standard; no production citation.",
+      "content_fingerprint": "ce0dd5ccce178a1fbabb17c783382a72bb4ddde1a53a0934cc963412be613a77"
+    },
+    {
+      "source_id": "SYN-TEST-002",
+      "standard_code": "SYN-TEST-002",
+      "edition": "synthetic",
+      "license": "SYNTHETIC TEST FIXTURE ONLY; not a real standard; no production citation.",
+      "content_fingerprint": "60c0a42082bc37e8a4bcc2e7a2069c6af3da5c318a2c135e2d643daa915d0432"
+    },
+    {
+      "source_id": "SYN-TEST-003",
+      "standard_code": "SYN-LOCAL-003",
+      "edition": "synthetic",
+      "license": "SYNTHETIC TEST FIXTURE ONLY; not a real standard; no production citation.",
+      "content_fingerprint": "9f846f3bbd08c31fd6b42928d9c4e50a5b644bc9437be2fc3106cffc44b34ee9"
+    },
+    {
+      "source_id": "SYN-ISOLATED-001",
+      "standard_code": "SYN-ISOLATED-001",
+      "edition": "synthetic",
+      "license": "Synthetic isolated sample; never formally citable.",
+      "content_fingerprint": "81bc5b212a9bdbf1899427d0e70b6201eaf2762f103eca64b15b6e2e33e8190d"
+    }
+  ]
+}

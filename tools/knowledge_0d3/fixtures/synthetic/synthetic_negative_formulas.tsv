@@ -1,0 +1,2 @@
+formula_id	clause_uid	expression	expected	tolerance	variables	unit	page_id	note
+syn-bad	SYN-BAD-FORMULA	value * 2	3	1e-9	"{""value"": 0.75}"	h/D	SYN-P3	合成负例：期望值错误，公式校对失败

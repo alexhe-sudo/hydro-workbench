@@ -4,6 +4,9 @@ import { Wrench, Eye, GitBranchPlus, Loader2, CheckCircle2, AlertTriangle } from
 import {
   workbenchState,
   activeTreeNode,
+  activeGeometryIndex,
+  lookupNodeDetails,
+  lookupLinkDetails,
   previewPatchPlan,
   commitPatchBranch,
   pushToast,
@@ -18,7 +21,9 @@ import { formatCny, formatNumber } from "../types/hydro";
 
 type ActionKind = "upgrade_diameter" | "set_diameter" | "set_demand" | "set_roughness" | "toggle_link";
 
-const isSwmm = computed(() => workbenchState.networkView?.engine === "swmm");
+const isSwmm = computed(
+  () => (workbenchState.networkMeta?.engine ?? workbenchState.networkView?.engine) === "swmm"
+);
 
 const scopeMode = ref<"selected" | "all_pipes" | "diameter_range">("selected");
 const minDiaMm = ref(0);
@@ -41,13 +46,13 @@ const autoRunAfterBranch = ref(true);
 
 const availableSeries = computed(() => {
   const list = workbenchState.bootstrap?.pipe_series ?? [];
-  const engine = workbenchState.networkView?.engine;
+  const engine = workbenchState.networkMeta?.engine ?? workbenchState.networkView?.engine;
   if (!engine) return list;
   return list.filter((s) => s.discipline === engine);
 });
 
 watch(
-  () => workbenchState.networkView?.engine,
+  () => workbenchState.networkMeta?.engine ?? workbenchState.networkView?.engine,
   (engine) => {
     if (engine === "swmm") {
       series.value = "RC-II";
@@ -64,6 +69,15 @@ watch(
 );
 
 const selectedLinks = computed(() => {
+  const idxMap = activeGeometryIndex.value?.linkIdToIndex;
+  if (idxMap) {
+    return workbenchState.selectedLinkIds
+      .map((id) => {
+        const idx = idxMap.get(id);
+        return idx !== undefined ? lookupLinkDetails(idx) : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }
   const view = workbenchState.networkView;
   if (!view) return [];
   const set = new Set(workbenchState.selectedLinkIds);
@@ -71,6 +85,15 @@ const selectedLinks = computed(() => {
 });
 
 const selectedNodes = computed(() => {
+  const idxMap = activeGeometryIndex.value?.nodeIdToIndex;
+  if (idxMap) {
+    return workbenchState.selectedNodeIds
+      .map((id) => {
+        const idx = idxMap.get(id);
+        return idx !== undefined ? lookupNodeDetails(idx) : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }
   const view = workbenchState.networkView;
   if (!view) return [];
   const set = new Set(workbenchState.selectedNodeIds);

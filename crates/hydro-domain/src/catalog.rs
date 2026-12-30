@@ -164,6 +164,9 @@ impl Default for PipeCatalog {
     }
 }
 impl PipeCatalog {
+    pub fn all(&self) -> &[PipeSpecification] {
+        &self.0
+    }
     pub fn by_material(&self, material: Material) -> impl Iterator<Item = &PipeSpecification> {
         self.0.iter().filter(move |s| s.material == material)
     }

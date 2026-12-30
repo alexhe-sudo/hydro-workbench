@@ -1,0 +1,23 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "BJ_R1",
+      "properties": { "layer": "WATER_SOURCE", "id": "R1", "head": 50.0 },
+      "geometry": { "type": "Point", "coordinates": [116.4000, 39.9000] }
+    },
+    {
+      "type": "Feature",
+      "id": "BJ_J1",
+      "properties": { "layer": "WATER_NODE", "id": "J1", "elevation": 42.0, "demand": 4.0 },
+      "geometry": { "type": "Point", "coordinates": [116.4010, 39.9000] }
+    },
+    {
+      "type": "Feature",
+      "id": "BJ_P1",
+      "properties": { "layer": "WATER_PIPE", "id": "P1", "diameter": "内径300" },
+      "geometry": { "type": "LineString", "coordinates": [[116.4000, 39.9000], [116.4010, 39.9000]] }
+    }
+  ]
+}

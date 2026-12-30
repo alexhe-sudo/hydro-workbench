@@ -8,12 +8,18 @@ import {
   RefreshCw,
   Download,
   Loader2,
+  Sparkles,
+  ChartSpline,
 } from "lucide-vue-next";
+import CalibrationPanel from "./CalibrationPanel.vue";
+import ParetoOptimizerPanel from "./ParetoOptimizerPanel.vue";
 import {
   workbenchState,
+  activeGeometryIndex,
   allScenarioNodes,
   setBaseScenarioForCompare,
   loadReportPreview,
+  loadElementSeriesOnDemand,
 } from "../stores/workbench";
 import {
   formatCny,
@@ -38,39 +44,44 @@ function revokeSvgBlobUrls(): void {
 const canExport = computed(
   () =>
     Boolean(workbenchState.activeScenarioId) &&
-    Boolean(workbenchState.networkView?.has_results) &&
+    Boolean(workbenchState.networkMeta?.has_results ?? workbenchState.networkView?.has_results) &&
     !workbenchState.busy.running &&
     !workbenchState.busy.exportingReport
 );
 
+const swmmTopFillLinks = computed(() => {
+  const rmeta = workbenchState.resultMeta;
+  const idx = activeGeometryIndex.value;
+  if (rmeta && rmeta.engine === "swmm" && idx) {
+    const rows: { id: string; max_relative_depth: number }[] = [];
+    const arr = rmeta.summary.link_primary;
+    for (let i = 0; i < arr.length && i < idx.linkIds.length; i++) {
+      const v = arr[i];
+      if (v !== null && v !== undefined && Number.isFinite(v)) {
+        rows.push({ id: idx.linkIds[i], max_relative_depth: v });
+      }
+    }
+    return rows.sort((a, b) => b.max_relative_depth - a.max_relative_depth).slice(0, 12);
+  }
+  const view = workbenchState.networkView;
+  if (view && view.engine === "swmm" && view.has_results) {
+    return view.links
+      .filter((l) => l.max_relative_depth !== null)
+      .map((l) => ({ id: l.id, max_relative_depth: l.max_relative_depth ?? 0 }))
+      .sort((a, b) => b.max_relative_depth - a.max_relative_depth)
+      .slice(0, 12);
+  }
+  return [];
+});
+
 const hasChartData = computed(() => {
   const cmp = workbenchState.comparison;
   if (cmp && cmp.metric_deltas.length > 0) return true;
-  if (selectedNodeWithSeries.value) return true;
-  const view = workbenchState.networkView;
-  if (
-    view &&
-    view.engine === "swmm" &&
-    view.has_results &&
-    view.links.some((l) => l.max_relative_depth !== null)
-  ) {
+  if (workbenchState.activeElementSeries && workbenchState.activeElementSeries.points.length > 0) {
     return true;
   }
+  if (swmmTopFillLinks.value.length > 0) return true;
   return false;
-});
-
-const selectedNodeWithSeries = computed(() => {
-  const view = workbenchState.networkView;
-  if (!view || view.engine !== "epanet") return null;
-  if (workbenchState.selectedNodeIds.length > 0) {
-    const found = view.nodes.find(
-      (n) => n.id === workbenchState.selectedNodeIds[0] && n.pressure_series_mpa.length > 0
-    );
-    if (found) return found;
-  }
-  return view.nodes.find((n) => n.is_extreme_target && n.pressure_series_mpa.length > 0) ??
-    view.nodes.find((n) => n.pressure_series_mpa.length > 0) ??
-    null;
 });
 
 function disposeChart(): void {
@@ -93,7 +104,6 @@ function renderEChart(): void {
   }
 
   const cmp = workbenchState.comparison;
-  const view = workbenchState.networkView;
 
   if (cmp && cmp.metric_deltas.length > 0) {
     // 双工况关键指标对比柱状图（自动统一转换显示单位，缺失值传 null 绝不静默归零）
@@ -149,13 +159,13 @@ function renderEChart(): void {
     return;
   }
 
-  // 无双工况对比时，给水展示最不利/选中节点压力时程曲线，排水展示管段充满度分布 Top12
-  if (selectedNodeWithSeries.value) {
-    const node = selectedNodeWithSeries.value;
+  // 无双工况对比时，给水展示按需查询的单节点压力时程曲线，排水展示管段充满度分布 Top12
+  const series = workbenchState.activeElementSeries;
+  if (series && series.points.length > 0) {
     chartInstance.setOption(
       {
         title: {
-          text: `节点 ${node.id} 压力时程曲线 (MPa)`,
+          text: `节点 ${series.element_id} 压力时程曲线 (${series.unit})`,
           left: 10,
           top: 4,
           textStyle: { fontSize: 12, color: "#152538", fontWeight: 700 },
@@ -164,25 +174,27 @@ function renderEChart(): void {
         grid: { left: 48, right: 20, top: 36, bottom: 30 },
         xAxis: {
           type: "category",
-          data: node.pressure_series_mpa.map((p) => formatSecondsHms(p.time_seconds)),
+          data: series.points.map((p) => formatSecondsHms(p.time_seconds)),
           axisLabel: { fontSize: 10.5, color: "#485d74" },
         },
         yAxis: {
           type: "value",
-          name: "MPa",
+          name: series.unit,
           nameTextStyle: { fontSize: 10.5, color: "#485d74" },
           axisLabel: { fontSize: 10.5, color: "#485d74" },
           splitLine: { lineStyle: { color: "#e6ecf3" } },
         },
         series: [
           {
-            name: "节点压力 (MPa)",
+            name: `节点压力 (${series.unit})`,
             type: "line",
             smooth: false,
             symbolSize: 5,
             itemStyle: { color: "#145388" },
             areaStyle: { color: "rgba(20, 83, 136, 0.08)" },
-            data: node.pressure_series_mpa.map((p) => Number(p.value.toFixed(4))),
+            data: series.points.map((p) =>
+              p.value !== null && Number.isFinite(p.value) ? Number(p.value.toFixed(4)) : null
+            ),
             markLine: {
               silent: true,
               symbol: "none",
@@ -198,11 +210,8 @@ function renderEChart(): void {
     return;
   }
 
-  if (view && view.engine === "swmm" && view.has_results) {
-    const ranked = view.links
-      .filter((l) => l.max_relative_depth !== null)
-      .sort((a, b) => (b.max_relative_depth ?? 0) - (a.max_relative_depth ?? 0))
-      .slice(0, 12);
+  if (swmmTopFillLinks.value.length > 0) {
+    const ranked = swmmTopFillLinks.value;
     chartInstance.setOption(
       {
         title: {
@@ -296,12 +305,21 @@ watch(
 );
 
 watch(
+  () => workbenchState.selectedNodeIds[0],
+  (nodeId) => {
+    if (workbenchState.networkMeta?.engine === "epanet" && workbenchState.resultMeta) {
+      void loadElementSeriesOnDemand(nodeId ?? null);
+    }
+  }
+);
+
+watch(
   () => [
     workbenchState.bottomOpen,
     workbenchState.bottomTab,
     workbenchState.comparison,
-    workbenchState.networkView,
-    workbenchState.selectedNodeIds,
+    workbenchState.activeElementSeries,
+    workbenchState.resultMeta,
   ],
   async () => {
     await nextTick();
@@ -310,13 +328,12 @@ watch(
       if (chartRef.value) chartResizeObserver.observe(chartRef.value);
     }
     renderEChart();
-  },
-  { deep: true }
+  }
 );
 </script>
 
 <template>
-  <section v-if="workbenchState.bottomOpen" class="bottom-drawer">
+  <section v-if="workbenchState.bottomOpen" class="bottom-drawer" :class="{ expanded: workbenchState.bottomTab === 'calibration' }">
     <div class="drawer-bar">
       <div class="drawer-tabs">
         <button
@@ -325,7 +342,15 @@ watch(
           @click="workbenchState.bottomTab = 'comparison'"
         >
           <GitCompare :size="13" />
-          双工况对比与水力图表
+          工况对比
+        </button>
+        <button
+          class="dtab"
+          :class="{ active: workbenchState.bottomTab === 'calibration' }"
+          @click="workbenchState.bottomTab = 'calibration'"
+        >
+          <ChartSpline :size="13" />
+          实测校准
         </button>
         <button
           class="dtab"
@@ -336,7 +361,15 @@ watch(
           "
         >
           <FileText :size="13" />
-          计算书导出前预览（同源 SVG）
+          计算书预览
+        </button>
+        <button
+          class="dtab"
+          :class="{ active: workbenchState.bottomTab === 'pareto' }"
+          @click="workbenchState.bottomTab = 'pareto'"
+        >
+          <Sparkles :size="13" />
+          帕累托寻优
         </button>
       </div>
 
@@ -378,7 +411,7 @@ watch(
           @click="workbenchState.exportModalOpen = true"
         >
           <Download :size="12" />
-          导出 .docx
+          导出计算书
         </button>
 
         <button class="btn btn-icon btn-ghost" title="收起底部面板" @click="workbenchState.bottomOpen = false">
@@ -501,7 +534,8 @@ watch(
       </div>
 
       <!-- Tab 2: Same-source Report Preview -->
-      <div v-else class="report-preview-layout">
+      <CalibrationPanel v-else-if="workbenchState.bottomTab === 'calibration'" />
+      <div v-else-if="workbenchState.bottomTab === 'report'" class="report-preview-layout">
         <template v-if="workbenchState.reportPreview">
           <div class="rp-summary">
             <div class="rp-title">{{ workbenchState.reportPreview.view_model.metadata.report_title }}</div>
@@ -553,6 +587,8 @@ watch(
           <p v-else>请先运行当前工况求解，随后点击「刷新同源预览」查看与导出 Word 完全一致的章节与高清图表。</p>
         </div>
       </div>
+
+      <ParetoOptimizerPanel v-if="workbenchState.bottomTab === 'pareto'" />
     </div>
   </section>
 </template>
@@ -569,6 +605,8 @@ watch(
   z-index: 20;
 }
 
+.bottom-drawer.expanded { height: clamp(320px, 46vh, 480px); }
+
 .drawer-bar {
   height: 36px;
   padding: 0 10px;
@@ -579,6 +617,8 @@ watch(
   justify-content: space-between;
   gap: 10px;
   flex-shrink: 0;
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
 .drawer-tabs {

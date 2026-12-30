@@ -6,7 +6,7 @@ import {
   activeProject,
   activeTreeNode,
   allScenarioNodes,
-  exportWordReport,
+  exportReport,
   loadReportPreview,
   pushToast,
 } from "../stores/workbench";
@@ -15,6 +15,13 @@ import { hydroApi } from "../api/tauri";
 const reportTitle = ref("");
 const authorNote = ref("");
 const outputPath = ref("");
+const format = ref<"docx" | "pdf">("docx");
+let pickerId = 0;
+watch(format, () => {
+  pickerId++;
+  outputPath.value = "";
+  workbenchState.lastExport = null;
+}, { flush: "sync" });
 
 const baseNode = computed(() =>
   workbenchState.baseScenarioId && workbenchState.baseScenarioId !== workbenchState.activeScenarioId
@@ -22,10 +29,22 @@ const baseNode = computed(() =>
     : null
 );
 
+const evidenceSummary = computed(() => {
+  const vm = workbenchState.reportPreview?.view_model;
+  const run = activeTreeNode.value?.latest_run;
+  if (!vm || !run || vm.metadata.run_id !== run.run_id) return "取自报告所用的运行，后续复核不追溯写入";
+  const snapshot = vm.project_evidence;
+  if (!snapshot?.snapshot_available) return "该运行没有资料快照";
+  return `版本 ${snapshot.revision} · 已确认 ${snapshot.confirmed_rows.length} 项 · 待复核 ${snapshot.pending_count} 项 · 已驳回 ${snapshot.rejected_count} 项`;
+});
+
 watch(
-  () => workbenchState.exportModalOpen,
-  (open) => {
+  () => [workbenchState.exportModalOpen, workbenchState.activeScenarioId] as const,
+  ([open]) => {
+    pickerId++;
     if (open && activeProject.value && activeTreeNode.value) {
+      authorNote.value = "";
+      workbenchState.lastExport = null;
       reportTitle.value = `${activeProject.value.name} — ${activeTreeNode.value.scenario.name} 水力计算书`;
       outputPath.value = "";
     }
@@ -33,18 +52,21 @@ watch(
 );
 
 async function onPickSavePath(): Promise<void> {
+  const id = ++pickerId;
   try {
     const safeName = (activeTreeNode.value?.scenario.name ?? "hydro-calc-book")
       .replace(/[\\/:*?"<>|]/g, "_");
-    const picked = await hydroApi.pickSaveDocxPath(`${safeName}-计算书.docx`);
-    if (picked) outputPath.value = picked;
+    const picked = await hydroApi.pickReportPath(`${safeName}-计算书.${format.value}`, format.value);
+    if (picked && pickerId === id) outputPath.value = picked;
   } catch (err) {
     pushToast("err", `打开保存路径对话框失败：${String(err)}`);
   }
 }
 
 async function onExport(): Promise<void> {
-  await exportWordReport({
+  pickerId++;
+  await exportReport({
+    format: format.value,
     reportTitle: reportTitle.value.trim() || undefined,
     authorNote: authorNote.value.trim(),
     outputPath: outputPath.value.trim() || null,
@@ -52,9 +74,9 @@ async function onExport(): Promise<void> {
 }
 
 async function onRevealFile(): Promise<void> {
-  if (!workbenchState.lastExport?.docx_path) return;
+  if (!workbenchState.lastExport?.path) return;
   try {
-    await hydroApi.openPathInExplorer(workbenchState.lastExport.docx_path);
+    await hydroApi.openPathInExplorer(workbenchState.lastExport.path);
   } catch (err) {
     pushToast("err", `定位导出文件失败：${String(err)}`);
   }
@@ -73,24 +95,32 @@ async function onPreviewInDrawer(): Promise<void> {
   <div v-if="workbenchState.exportModalOpen" class="modal-backdrop" @click.self="workbenchState.exportModalOpen = false">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 class="modal-title">导出可编辑 Word 计算书 (.docx)</h3>
+        <h3 class="modal-title">导出水力计算书</h3>
         <button class="btn btn-icon btn-ghost" @click="workbenchState.exportModalOpen = false">
           <X :size="16" />
         </button>
       </div>
 
       <div class="modal-body">
+        <div class="formats" role="group" aria-label="文件格式">
+          <button v-for="ext in (['docx','pdf'] as const)" :key="ext" class="btn"
+            :aria-pressed="format === ext" :disabled="workbenchState.busy.exportingReport" @click="format = ext">
+            {{ ext === 'docx' ? 'Word · 可编辑' : 'PDF · 打印版' }}
+          </button>
+        </div>
         <div class="notice-box info">
-          计算书严格基于当前工况最新有效运行的 <b>facts.json</b> 与 <b>ReportViewModel</b> 同源填充真实 Word 母版（SDT 内容控件，Word / WPS 双端可二次编辑，零手写幻觉数值）。
+          两种格式均使用当前工况的最新有效运行。{{ format === 'pdf' ? 'PDF 需要主服务已配置本地 Typst。' : '导出后可用 Word 或 WPS 继续编辑。' }}
         </div>
 
         <div class="summary-kv">
           <span>目标工况</span>
           <b>{{ activeTreeNode?.scenario.name ?? "—" }}</b>
+          <span>甲方资料</span>
+          <b>{{ evidenceSummary }}</b>
           <span>对比基准</span>
           <b>{{ baseNode ? `${baseNode.scenario.name}（生成双工况对比章节与对比图）` : "无（生成单工况计算书）" }}</b>
-          <span>Word 母版</span>
-          <span class="mono path-txt">
+          <span v-if="format === 'docx'">Word 母版</span>
+          <span v-if="format === 'docx'" class="mono path-txt">
             {{ workbenchState.bootstrap?.template_ready ? workbenchState.bootstrap.template_docx_path : "使用内置标准母版" }}
           </span>
         </div>
@@ -111,12 +141,12 @@ async function onPreviewInDrawer(): Promise<void> {
         </label>
 
         <div>
-          <span class="field-label">保存路径（留空将自动保存至 D 盘工作区 exports 目录）</span>
+          <span class="field-label">保存路径（留空使用工作区导出目录）</span>
           <div class="path-row">
             <input
               v-model="outputPath"
               type="text"
-              placeholder="默认自动落盘至 D 盘工作区 exports/hydro-calc-book-*.docx"
+              :placeholder="'自动生成 .' + format + ' 文件名'"
               class="input mono"
             />
             <button type="button" class="btn" @click="onPickSavePath">
@@ -126,12 +156,12 @@ async function onPreviewInDrawer(): Promise<void> {
           </div>
         </div>
 
-        <div v-if="workbenchState.lastExport" class="export-ok-card">
+        <div v-if="workbenchState.lastExport?.format === format" class="export-ok-card">
           <div class="eo-head">
             <CheckCircle2 :size="15" class="ok-ico" />
-            <span>已导出可编辑计算书（{{ workbenchState.lastExport.figure_count }} 张 300 DPI 高清插图）</span>
+            <span>已导出 {{ format === 'docx' ? 'Word' : 'PDF' }} 计算书</span>
           </div>
-          <div class="eo-path mono">{{ workbenchState.lastExport.docx_path }}</div>
+          <div class="eo-path mono">{{ workbenchState.lastExport.path }}</div>
           <div class="eo-actions">
             <button type="button" class="btn btn-sm" @click="onRevealFile">
               在资源管理器中定位文件
@@ -152,7 +182,7 @@ async function onPreviewInDrawer(): Promise<void> {
         >
           <Loader2 v-if="workbenchState.busy.exportingReport" :size="14" class="spin" />
           <FileText v-else :size="14" />
-          {{ workbenchState.busy.exportingReport ? "正在生成 Word..." : "一键导出 .docx" }}
+          {{ workbenchState.busy.exportingReport ? "正在生成…" : "导出 ." + format }}
         </button>
       </div>
     </div>
@@ -160,6 +190,9 @@ async function onPreviewInDrawer(): Promise<void> {
 </template>
 
 <style scoped>
+.formats { display: flex; gap: 8px; }
+.formats .btn { flex: 1; height: 36px; }
+.formats [aria-pressed="true"] { color: var(--brand); background: var(--brand-soft); border-color: var(--brand); font-weight: 600; }
 .summary-kv {
   display: grid;
   grid-template-columns: 80px 1fr;

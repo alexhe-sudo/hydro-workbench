@@ -1570,7 +1570,8 @@ async fn layered_cache_hits_and_invalidates_on_external_dep_or_ruleset_change() 
     );
     assert_eq!(fs::read(&dep_path).unwrap(), mutated_dep);
 
-    // Run 4: only ruleset.version changes → L1 still hits (same solved facts) but L2 misses.
+    // Run 4: only ruleset.version changes → L1 still hits and the L2 evaluation cache key is
+    // unchanged (version is metadata, not a rule core field), so the stored evaluation is reused.
     let run4 = solve(
         &service,
         &scenario.scenario_id,
@@ -1591,10 +1592,10 @@ async fn layered_cache_hits_and_invalidates_on_external_dep_or_ruleset_change() 
         Some(key3.as_str()),
         "L1 hit must reuse the worker simulation_key without re-solving"
     );
-    assert_ne!(
+    assert_eq!(
         stored4.evaluation_cache_key.as_deref(),
         stored3.evaluation_cache_key.as_deref(),
-        "ruleset.version change must miss the L2 evaluation cache"
+        "ruleset.version-only change must keep the L2 evaluation cache key stable"
     );
     assert_ne!(
         stored4.evaluation_cache_key.as_deref(),
@@ -1905,19 +1906,24 @@ fn cancellable_worker_terminates_job_object_tree() {
     });
 
     let deadline = Instant::now() + Duration::from_secs(15);
-    while !pid_file.is_file() {
+    let child_pid = loop {
+        if let Ok(text) = fs::read_to_string(&pid_file)
+            && let Ok(pid) = text.trim().parse::<u32>()
+        {
+            break pid;
+        }
         assert!(
             Instant::now() < deadline,
             "worker never wrote the child PID file"
         );
         std::thread::sleep(Duration::from_millis(10));
-    }
-    let child_pid: u32 = fs::read_to_string(&pid_file)
+    };
+    // Pin the grandchild before cancellation. Reopening a numeric PID after
+    // the job drains can observe an unrelated process in a parallel test.
+    let grandchild = hydro_host::job::ProcessHandle::open(child_pid)
         .unwrap()
-        .trim()
-        .parse()
-        .expect("numeric child pid");
-    std::thread::sleep(Duration::from_millis(150));
+        .expect("grandchild must exist before cancellation");
+    assert!(grandchild.is_running().unwrap());
     let cancelled_at = Instant::now();
     cancel.store(true, Ordering::Release);
 
@@ -1925,20 +1931,23 @@ fn cancellable_worker_terminates_job_object_tree() {
         .join()
         .expect("worker thread panicked")
         .expect("run_worker_cancellable must return Ok");
-    let elapsed = cancelled_at.elapsed();
     assert_eq!(
         execution.status,
         ExecutionStatus::Cancelled,
         "cancelled worker must report ExecutionStatus::Cancelled"
     );
-    assert!(
-        elapsed < Duration::from_secs(5),
-        "cancellation must return promptly, took {elapsed:?}"
-    );
     assert_ne!(execution.pid, child_pid);
+    let limit = Duration::from_secs(5);
     assert!(
-        !hydro_host::job::is_running(child_pid).unwrap(),
+        grandchild
+            .wait_timeout(limit.saturating_sub(cancelled_at.elapsed()))
+            .unwrap(),
         "grandchild PID {child_pid} must be terminated by the Job Object"
+    );
+    let elapsed = cancelled_at.elapsed();
+    assert!(
+        elapsed < limit,
+        "cancellation must return promptly, took {elapsed:?}"
     );
     assert!(
         !hydro_host::job::is_running(execution.pid).unwrap(),
@@ -2168,8 +2177,10 @@ async fn project_reader_is_bound_to_the_run_and_cannot_administer_the_workspace(
     assert_eq!(first["diameter_mm"], 300.0);
     assert_eq!(first["time_seconds"], 5.0);
     assert_eq!(first["depth_coverage"]["observed"], 1);
-    assert_eq!(first["basis"]["status"], "PendingReview");
-    assert!(first["basis"]["normative_mandatory"].is_null());
+    assert_eq!(first["basis"]["status"], "VerifiedStandard");
+    assert_eq!(first["basis"]["normative_mandatory"], false);
+    assert_eq!(first["basis"]["source_category"], "StandardClause");
+    assert_eq!(first["basis"]["verification_status"], "Verified");
     let lookup = format!("{prefix}/rules/drainage.sewer_fill_dn500_900");
     let large = get(&lookup, &reader).json::<serde_json::Value>();
     assert_eq!(large["outcomes"][0]["status"], "Compliant");
@@ -2213,4 +2224,58 @@ async fn project_reader_is_bound_to_the_run_and_cannot_administer_the_workspace(
     assert_eq!(replay.body, original_body);
     restarted.trigger_shutdown();
     restarted.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_0c13_current_rule_window_and_cached_evidence() {
+    let root = Root::new("review-window");
+    let running = start_server(server_config(&root)).await.unwrap();
+    let service = running.service();
+    let (_, scenario) = service
+        .create_project_from_inp("review", &fixture("0a2/low.inp"), ScenarioType::Normal, "")
+        .unwrap();
+    let run = |rules| {
+        solve(
+            &service,
+            &scenario.scenario_id,
+            RunOptions::default(),
+            rules,
+        )
+    };
+    let mut rules = load_ruleset();
+    rules
+        .rules
+        .retain(|r| r.rule_id == "water.min_service_pressure");
+    assert_eq!(rules.rules.len(), 1);
+    let first = run(rules.clone()).await;
+    assert_eq!(first.evaluation.rule_outcomes.len(), 1);
+    rules.version = "reviewed".into();
+    rules.rules[0].authority_source = "revision B".into();
+    rules.rules[0].requires_human_review = false;
+    let second = run(rules.clone()).await;
+    assert_eq!(
+        second.run.evaluation_cache_key,
+        first.run.evaluation_cache_key
+    );
+    assert_eq!(
+        second.run.cache_hit_source_run_id.as_ref(),
+        Some(&first.run.run_id)
+    );
+    assert_eq!(second.evaluation.ruleset_version, "reviewed");
+    let outcome = &second.evaluation.rule_outcomes[0];
+    assert_eq!(
+        outcome.basis.as_ref().unwrap().authority_source,
+        "revision B"
+    );
+    assert!(!outcome.requires_human_review);
+    assert_ne!(first.evaluation.rule_outcomes[0].basis, outcome.basis);
+    rules.rules[0].effective_until = Some("2001-01-01".into());
+    rules.rules[0].effective_from = "2000-01-01".into();
+    let expired = run(rules.clone()).await;
+    assert!(expired.evaluation.rule_outcomes.is_empty());
+    rules.rules[0].effective_until = None;
+    rules.rules[0].effective_from = "2999-01-01".into();
+    assert!(run(rules).await.evaluation.rule_outcomes.is_empty());
+    running.trigger_shutdown();
+    running.wait().await;
 }

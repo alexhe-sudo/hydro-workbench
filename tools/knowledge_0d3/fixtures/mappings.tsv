@@ -1,0 +1,2 @@
+# 内置默认规则映射夹具为空：无独立人工审核授权，不建立任何正式规则映射。
+rule_id	clause_uid	mapping_status	note

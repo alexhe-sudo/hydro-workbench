@@ -2,12 +2,15 @@
 #![cfg(windows)]
 
 use hydro_domain::rules::ScenarioType;
-use hydro_host::server::{ServerConfig, start_server};
+use hydro_host::application::WorkspaceService;
+use hydro_host::job::{ProcessHandle, child_processes};
+use hydro_host::server::{EventsPage, ServerConfig, ServerDescriptor, start_server};
 use serde::Deserialize;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 const OPERATOR_POLICY: &str =
@@ -661,4 +664,223 @@ async fn gateway_operator_contract_quota_cancel_report_and_isolation() {
 
     running.trigger_shutdown();
     running.wait().await;
+}
+
+struct OwnedServer(Child);
+
+impl OwnedServer {
+    fn spawn(workspace: &Path) -> Self {
+        let child = Command::new(worker_exe().with_file_name("hydro-server.exe"))
+            .arg("--workspace")
+            .arg(workspace)
+            .arg("--bind")
+            .arg("127.0.0.1:0")
+            .env_remove("HYDRO_WORKSPACE_DIR")
+            .env_remove("HYDRO_WORKER_PATH")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("spawn real same-directory hydro-server.exe");
+        Self(child)
+    }
+
+    fn connection(&mut self, workspace: &Path) -> (SocketAddr, String) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            assert!(
+                self.0.try_wait().unwrap().is_none(),
+                "server exited during startup"
+            );
+            if let Ok(text) = fs::read_to_string(workspace.join("server.json"))
+                && let Ok(d) = serde_json::from_str::<ServerDescriptor>(&text)
+                && d.pid == self.0.id()
+            {
+                let addr: SocketAddr = d.listen_addr.parse().unwrap();
+                assert!(addr.ip().is_loopback() && addr.port() != 0);
+                let token = fs::read_to_string(workspace.join("server.token")).unwrap();
+                return (addr, token.trim().to_owned());
+            }
+            assert!(Instant::now() < deadline, "missing server descriptor");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for OwnedServer {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn reserved_run_id(addr: SocketAddr, owner: &str, project_id: &str, task_id: &str) -> String {
+    let path = format!("/api/v1/events?after_event_id=0&project_id={project_id}&limit=1000");
+    let response = http_request(addr, "GET", &path, Some(owner), None);
+    assert_eq!(
+        response.status, 200,
+        "event query failed with HTTP {}",
+        response.status
+    );
+    let page: EventsPage = decode_json(&response, "events response");
+    let payload = page
+        .events
+        .iter()
+        .filter(|event| event.event_type == "task.submitted")
+        .map(|event| serde_json::from_str::<serde_json::Value>(&event.payload_json).unwrap())
+        .find(|payload| payload["task_id"] == task_id)
+        .expect("submitted task event must exist");
+    let run_id = payload["reserved_run_id"]
+        .as_str()
+        .expect("submitted task event must include reserved_run_id")
+        .to_owned();
+    assert!(!run_id.is_empty(), "reserved run_id must be non-empty");
+    run_id
+}
+
+fn solving_worker(workspace: &Path, server_pid: u32) -> ProcessHandle {
+    let runs = workspace.join("runs");
+    let prefix = format!("Swmm-{server_pid}-");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut previous_size = 0;
+    loop {
+        // A running task alone could still be staging inputs. Wait for two
+        // distinct non-zero SWMM output sizes before capturing the child.
+        if let Some(entry) = fs::read_dir(&runs)
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+            && let Ok(meta) = fs::metadata(entry.path().join("model.out"))
+        {
+            if previous_size > 0 && meta.len() > previous_size {
+                let (pid, _) = child_processes(server_pid)
+                    .unwrap()
+                    .into_iter()
+                    .find(|(_, name)| name.eq_ignore_ascii_case("hydro-worker.exe"))
+                    .expect("live solver process");
+                return ProcessHandle::open(pid).unwrap().expect("open solver");
+            }
+            previous_size = meta.len();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no growing runs/{prefix}*/model.out"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn gateway_unclean_shutdown_kills_worker_and_recovers_interrupted_without_rerun() {
+    let root = Root::new("gateway-interrupted");
+    let long_inp = root.path().join("long.inp");
+    let long_text = fs::read_to_string(fixture("0c2/mixed-diameters.inp"))
+        .unwrap()
+        .replace("END_DATE 01/01/2024", "END_DATE 04/01/2024")
+        .replace("ROUTING_STEP 5", "ROUTING_STEP 1");
+    fs::write(&long_inp, long_text).unwrap();
+    let (project, scenario) = {
+        let service = WorkspaceService::open(root.path(), worker_exe()).unwrap();
+        service
+            .create_project_from_inp(
+                "gateway-interrupted",
+                &long_inp,
+                ScenarioType::DesignStorm,
+                "",
+            )
+            .unwrap()
+    };
+
+    let mut server = OwnedServer::spawn(root.path());
+    let (addr, owner) = server.connection(root.path());
+
+    let operator = issue_operator_token(addr, &owner, &project.project_id);
+    let task_id = submit_run(addr, &operator, &project.project_id, &scenario.scenario_id).await;
+
+    let reserved_run_id = reserved_run_id(addr, &owner, &project.project_id, &task_id);
+    let worker = solving_worker(root.path(), server.0.id());
+    let running_response = http_request(
+        addr,
+        "GET",
+        &task_path(&project.project_id, &task_id, ""),
+        Some(&operator),
+        None,
+    );
+    assert_eq!(
+        running_response.status, 200,
+        "running task GET must return 200, got HTTP {}",
+        running_response.status
+    );
+    let running_state: TaskState = decode_json(&running_response, "running task response");
+    assert_eq!(
+        running_state.status, "running",
+        "task must still be running after live output growth was observed"
+    );
+
+    assert!(worker.is_running().unwrap());
+    server.0.kill().expect("terminate only the test server");
+    assert!(!server.0.wait().unwrap().success());
+    assert!(
+        worker
+            .wait_timeout(Duration::from_secs(5))
+            .expect("wait for child worker exit"),
+        "hydro-worker.exe must exit after its server is killed"
+    );
+    assert!(
+        !worker.is_running().expect("query exited child worker"),
+        "the original worker handle must report exited"
+    );
+
+    let restarted = start_server(ServerConfig {
+        workspace_root: root.path().to_path_buf(),
+        worker_path: worker_exe(),
+        ..ServerConfig::default()
+    })
+    .await
+    .unwrap();
+    let restarted_addr = restarted.local_addr();
+    let restarted_owner = restarted.token().to_owned();
+    let stale = http_request(
+        restarted_addr,
+        "GET",
+        &task_path(&project.project_id, &task_id, ""),
+        Some(&operator),
+        None,
+    );
+    assert_eq!(
+        stale.status, 401,
+        "old operator token must be rejected after restart, got HTTP {}",
+        stale.status
+    );
+
+    let new_operator = issue_operator_token(restarted_addr, &restarted_owner, &project.project_id);
+    let recovered_response = http_request(
+        restarted_addr,
+        "GET",
+        &task_path(&project.project_id, &task_id, ""),
+        Some(&new_operator),
+        None,
+    );
+    assert_eq!(
+        recovered_response.status, 200,
+        "recovered task GET must return 200, got HTTP {}",
+        recovered_response.status
+    );
+    let recovered: TaskState = decode_json(&recovered_response, "recovered task response");
+    assert_eq!(recovered.status, "interrupted");
+    assert_eq!(recovered.run_id.as_deref(), Some(reserved_run_id.as_str()));
+
+    assert_eq!(fs::read_dir(root.path().join("runs")).unwrap().count(), 0);
+    let runs = restarted
+        .service()
+        .list_runs_by_scenario(&scenario.scenario_id)
+        .unwrap();
+    assert_eq!(runs.len(), 1, "restart must not add a rerun record");
+    assert_eq!(runs[0].run_id, reserved_run_id);
+    assert_eq!(runs[0].status, "failed");
+    assert_eq!(restarted.service().active_run_count(), 0);
+
+    restarted.trigger_shutdown();
+    restarted.wait().await;
 }

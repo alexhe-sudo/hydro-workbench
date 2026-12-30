@@ -10,19 +10,32 @@ pub mod application;
 #[cfg(windows)]
 pub mod cache;
 #[cfg(windows)]
+pub mod client;
+pub mod constraints;
+pub mod diagnosis;
+#[cfg(windows)]
 pub mod epanet;
+pub mod import;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub mod job;
+pub mod knowledge;
+#[cfg(windows)]
+pub mod network_binary;
 #[cfg(windows)]
 pub mod network_view;
+#[cfg(windows)]
+pub mod optimizer;
 #[cfg(windows)]
 #[path = "../../worker_plan.rs"]
 mod plan;
 #[path = "../../worker_protocol.rs"]
 pub mod protocol;
+pub mod quota;
 pub mod recovery;
 pub mod report;
+#[cfg(windows)]
+pub mod result_store;
 pub mod retention;
 #[cfg(windows)]
 mod scenario;

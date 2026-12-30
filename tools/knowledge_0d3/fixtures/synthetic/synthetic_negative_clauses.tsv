@@ -1,0 +1,6 @@
+clause_uid	standard_code	edition	clause_no	title	summary	explanation_summary	table_note	jurisdiction	effective_from	effective_until	status	superseded_by	normative_mandatory	source_category	verification_status	source_page	authorization_scope	authority_source	page_id	source_id
+SYN-MISSING-AUTH	SYN-TEST-002	synthetic	9.1	合成缺授权条款	合成负例：缺授权范围，必须被门禁隔离。			Project	2024-01-01		Active		false	StandardClause	Verified	SYN-P2		SYNTHETIC TEST FIXTURE ONLY	SYN-P2	SYN-TEST-002
+SYN-MISSING-EVIDENCE	SYN-TEST-002	synthetic	9.2	合成缺证据来源条款	合成负例：已核验条款缺少登记来源证据，必须被门禁隔离。			Project	2024-01-01		Active		false	StandardClause	Verified	SYN-P2	合成测试夹具，仅用于离线测试，禁止正式引用	SYNTHETIC TEST FIXTURE ONLY	SYN-P2	
+SYN-BAD-FORMULA	SYN-TEST-002	synthetic	9.3	合成公式错误条款	合成负例：公式校对失败，必须被隔离。			Project	2024-01-01		Active		false	StandardClause	Verified	SYN-P2	合成测试夹具，仅用于离线测试，禁止正式引用	SYNTHETIC TEST FIXTURE ONLY	SYN-P2	SYN-TEST-002
+SYN-BAD-PAGE	SYN-TEST-002	synthetic	9.4	合成页表缺失条款	合成负例：页表缺失，必须被隔离。			Project	2024-01-01		Active		false	StandardClause	Verified	SYN-P2	合成测试夹具，仅用于离线测试，禁止正式引用	SYNTHETIC TEST FIXTURE ONLY	SYN-NO-SUCH-PAGE	SYN-TEST-002
+SYN-SYNTHETIC-ISOLATED	SYN-ISOLATED-001	synthetic	9.6	合成显式Synthetic隔离条款	合成负例：来源显式 Synthetic 隔离，即使审核清单有记录也不得进入正式内容。			Project	2024-01-01		Active		false	StandardClause	Verified	SYN-P1	合成测试夹具，仅用于离线测试，禁止正式引用	SYNTHETIC TEST FIXTURE ONLY	SYN-P1	SYN-ISOLATED-001

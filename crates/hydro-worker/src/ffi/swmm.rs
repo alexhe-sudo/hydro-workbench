@@ -279,7 +279,9 @@ mod tests {
             cwd.parent().unwrap().canonicalize().unwrap(),
             parent.canonicalize().unwrap()
         );
-        let (facts, _) = crate::swmm::solve(1).unwrap();
+        let facts = crate::swmm::solve(1, "test-model-hash", false)
+            .unwrap()
+            .facts;
         let Balance::Measured(before) = facts.continuity.flow_err else {
             panic!("missing flow balance")
         };
@@ -303,6 +305,41 @@ mod tests {
         assert!(out.series(0, Variable::Flow, n..0).is_err());
         assert!(out.series(0, Variable::Flow, 0..n + 1).is_err());
         assert!(out.series(out.links.len(), Variable::Flow, 0..1).is_err());
+        // Compare every hydraulic column against the independent scalar SMO API.
+        use Variable::*;
+        let mut scratch = Vec::new();
+        for period in 0..n {
+            for links in [false, true] {
+                let cols: &[(usize, Variable)] = if links {
+                    &[(0, Flow), (1, LinkDepth), (2, Velocity), (4, Capacity)]
+                } else {
+                    &[(0, Depth), (5, Flooding)]
+                };
+                let mut visited = 0;
+                out.visit_frame(period, links, &mut scratch, |j, row| {
+                    assert_eq!(j, visited);
+                    visited += 1;
+                    for &(col, var) in cols {
+                        let scalar = out.series(j, var, period..period + 1)?;
+                        assert_eq!(row[col].to_bits(), scalar[0].to_bits());
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                assert_eq!(
+                    visited,
+                    if links {
+                        out.links.len()
+                    } else {
+                        out.nodes.len()
+                    }
+                );
+            }
+        }
+        assert!(
+            out.visit_frame(n, false, &mut scratch, |_, _| Ok(()))
+                .is_err()
+        );
         drop(out);
         let data = fs::read("model.out").unwrap();
         for len in [0, 16, data.len() / 2, data.len() - 1] {
@@ -372,7 +409,9 @@ mod tests {
         assert_eq!((code, r, f, q), (0, 0., 0., 0.));
         // Our solver reads the continuity errors before swmm_close() and keeps
         // the measured value, which agrees with the report.
-        let (facts, _) = crate::swmm::solve(1).unwrap();
+        let facts = crate::swmm::solve(1, "test-model-hash", false)
+            .unwrap()
+            .facts;
         let Balance::Measured(before) = facts.continuity.flow_err else {
             panic!("missing flow balance")
         };

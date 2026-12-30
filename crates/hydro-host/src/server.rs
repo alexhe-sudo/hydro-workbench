@@ -6,6 +6,8 @@
 //! disconnects, slow consumers or broadcast lag.
 
 mod gateway;
+mod import;
+mod workbench;
 use crate::application::{AppError, WorkspaceService};
 use crate::recovery::RecoveryReport;
 use crate::retention::{RetentionConfig, RetentionReport};
@@ -51,6 +53,9 @@ const MAX_EVENT_LIMIT: usize = 1000;
 const KEEP_ALIVE_SECS: u64 = 15;
 
 type ActiveTasks = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
+type CancelTokens = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
+/// Upper bound for a caller-supplied per-run cancel token.
+pub const MAX_CANCEL_TOKEN_LEN: usize = 256;
 
 /// Errors returned while configuring or launching the standalone server.
 #[derive(Debug)]
@@ -229,11 +234,15 @@ struct RunningResources {
 fn finalize_shutdown(
     resources: &Mutex<RunningResources>,
     active_tasks: &Mutex<HashMap<String, Arc<AtomicBool>>>,
+    cancel_tokens: &Mutex<HashMap<String, Arc<AtomicBool>>>,
 ) {
     if let Ok(tasks) = active_tasks.lock() {
         for flag in tasks.values() {
             flag.store(true, Ordering::Release);
         }
+    }
+    if let Ok(mut tokens) = cancel_tokens.lock() {
+        tokens.clear();
     }
     if let Ok(mut guard) = resources.lock()
         && guard.lock.is_some()
@@ -249,6 +258,98 @@ struct ProjectReadGrant {
     expires: std::time::Instant,
 }
 
+/// A synchronous run or optimization occupies the same worker capacity as an
+/// asynchronous job. Keep the permit inside the blocking closure on disconnect.
+struct WorkerPermit {
+    tasks: ActiveTasks,
+    id: String,
+    flag: Arc<AtomicBool>,
+    cancel_tokens: CancelTokens,
+    token: Option<String>,
+}
+
+impl WorkerPermit {
+    fn cancel_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.flag)
+    }
+}
+
+impl Drop for WorkerPermit {
+    fn drop(&mut self) {
+        if let Ok(mut tasks) = self.tasks.lock() {
+            tasks.remove(&self.id);
+        }
+        if let Some(token) = self.token.as_deref()
+            && let Ok(mut tokens) = self.cancel_tokens.lock()
+            && tokens
+                .get(token)
+                .is_some_and(|flag| Arc::ptr_eq(flag, &self.flag))
+        {
+            tokens.remove(token);
+        }
+    }
+}
+
+impl ServerState {
+    fn reserve_worker(&self) -> Result<WorkerPermit, StatusCode> {
+        self.reserve_worker_with_token(None)
+    }
+
+    /// Reserves one worker slot and, when `token` is present, binds it to a
+    /// unique active-run cancel token. Duplicate active tokens are rejected so
+    /// a cancellation can never target a different run that reused the token.
+    fn reserve_worker_with_token(&self, token: Option<String>) -> Result<WorkerPermit, StatusCode> {
+        let id = generate_token().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let mut tasks = self
+            .active_tasks
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if *self.shutdown_tx.borrow() {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        if tasks.len() >= self.max_concurrency {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        if let Some(token) = token.as_deref() {
+            let mut tokens = self
+                .cancel_tokens
+                .lock()
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            if tokens.contains_key(token) {
+                return Err(StatusCode::CONFLICT);
+            }
+            tokens.insert(token.to_owned(), Arc::clone(&flag));
+        }
+        tasks.insert(id.clone(), Arc::clone(&flag));
+        Ok(WorkerPermit {
+            tasks: Arc::clone(&self.active_tasks),
+            id,
+            flag,
+            cancel_tokens: Arc::clone(&self.cancel_tokens),
+            token,
+        })
+    }
+
+    /// Requests cancellation for the active run bound to `token` without
+    /// waiting for the worker to stop. Unknown, finished or invalid tokens
+    /// return `false` and affect no other run.
+    fn cancel_run_token(&self, token: &str) -> bool {
+        let token = token.trim();
+        if token.is_empty() || token.len() > MAX_CANCEL_TOKEN_LEN {
+            return false;
+        }
+        let Ok(tokens) = self.cancel_tokens.lock() else {
+            return false;
+        };
+        let Some(flag) = tokens.get(token) else {
+            return false;
+        };
+        flag.store(true, Ordering::Release);
+        true
+    }
+}
+
 struct ServerState {
     gateway: gateway::Gateway,
     _writer: Arc<WorkspaceLock>,
@@ -260,8 +361,10 @@ struct ServerState {
     workspace_root: String,
     worker_path: PathBuf,
     max_concurrency: usize,
+    slice_semaphore: Arc<tokio::sync::Semaphore>,
     startup_recovery: RecoveryReport,
     active_tasks: ActiveTasks,
+    cancel_tokens: CancelTokens,
     broadcast_tx: broadcast::Sender<EventRecord>,
     shutdown_tx: watch::Sender<bool>,
 }
@@ -326,7 +429,11 @@ impl RunningServer {
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
-        finalize_shutdown(&self.resources, &self.state.active_tasks);
+        finalize_shutdown(
+            &self.resources,
+            &self.state.active_tasks,
+            &self.state.cancel_tokens,
+        );
     }
 }
 
@@ -336,7 +443,11 @@ impl Drop for RunningServer {
         if let Some(task) = self.task.take() {
             task.abort();
         }
-        finalize_shutdown(&self.resources, &self.state.active_tasks);
+        finalize_shutdown(
+            &self.resources,
+            &self.state.active_tasks,
+            &self.state.cancel_tokens,
+        );
     }
 }
 
@@ -409,6 +520,7 @@ pub async fn start_server(config: ServerConfig) -> Result<RunningServer, ServerE
 
     let (shutdown_tx, _) = watch::channel(false);
     let active_tasks: ActiveTasks = Arc::new(Mutex::new(HashMap::new()));
+    let cancel_tokens: CancelTokens = Arc::new(Mutex::new(HashMap::new()));
     let writer = Arc::new(
         startup_guard
             .disarm()
@@ -425,8 +537,12 @@ pub async fn start_server(config: ServerConfig) -> Result<RunningServer, ServerE
         workspace_root: workspace_root_text,
         worker_path: config.worker_path.clone(),
         max_concurrency: config.max_concurrency,
+        slice_semaphore: Arc::new(tokio::sync::Semaphore::new(
+            crate::result_store::MAX_CONCURRENT_SLICE_REQUESTS,
+        )),
         startup_recovery: startup_recovery.clone(),
         active_tasks: Arc::clone(&active_tasks),
+        cancel_tokens: Arc::clone(&cancel_tokens),
         broadcast_tx,
         shutdown_tx: shutdown_tx.clone(),
     });
@@ -442,6 +558,7 @@ pub async fn start_server(config: ServerConfig) -> Result<RunningServer, ServerE
     });
     let task_resources = Arc::clone(&resources);
     let task_active = Arc::clone(&active_tasks);
+    let task_cancel_tokens = Arc::clone(&cancel_tokens);
     let task = tokio::spawn(async move {
         if let Err(error) = server.await {
             eprintln!("hydro-server: HTTP server error: {error}");
@@ -454,7 +571,7 @@ pub async fn start_server(config: ServerConfig) -> Result<RunningServer, ServerE
         while task_active.lock().is_ok_and(|tasks| !tasks.is_empty()) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        finalize_shutdown(&task_resources, &task_active);
+        finalize_shutdown(&task_resources, &task_active, &task_cancel_tokens);
     });
 
     Ok(RunningServer {
@@ -547,6 +664,8 @@ async fn wait_for_shutdown(rx: &mut watch::Receiver<bool>) {
 
 fn build_router(state: Arc<ServerState>) -> Router {
     let api = gateway::admin()
+        .merge(workbench::admin())
+        .merge(import::admin())
         .route(
             "/api/v1/projects/:project_id/read-token",
             post(issue_read_token).delete(revoke_read_token),
@@ -575,6 +694,10 @@ fn build_router(state: Arc<ServerState>) -> Router {
         .route(
             "/api/v1/projects/:project_id/runs/:run_id/rules/:rule_id",
             get(rule_handler),
+        )
+        .route(
+            "/api/v1/projects/:project_id/runs/:run_id/rules/:rule_id/evidence",
+            get(gateway::evidence_any),
         )
         .with_state(state)
 }
@@ -783,6 +906,7 @@ async fn status_handler(State(state): State<Arc<ServerState>>) -> Response {
 #[derive(Debug, Deserialize)]
 struct EventsQuery {
     after_event_id: Option<i64>,
+    after_seq: Option<i64>,
     project_id: Option<String>,
     limit: Option<usize>,
 }
@@ -798,7 +922,7 @@ async fn events_handler(
     State(state): State<Arc<ServerState>>,
     Query(query): Query<EventsQuery>,
 ) -> Response {
-    let after_event_id = query.after_event_id.unwrap_or(0);
+    let after_event_id = query.after_event_id.or(query.after_seq).unwrap_or(0);
     let project_id = normalize_project_id(query.project_id.as_deref());
     let limit = query
         .limit
@@ -831,6 +955,7 @@ async fn events_handler(
 #[derive(Debug, Deserialize)]
 struct StreamQuery {
     after_event_id: Option<i64>,
+    after_seq: Option<i64>,
     project_id: Option<String>,
 }
 
@@ -866,7 +991,7 @@ async fn stream_handler(
     State(state): State<Arc<ServerState>>,
     Query(query): Query<StreamQuery>,
 ) -> Response {
-    let after_event_id = query.after_event_id.unwrap_or(0);
+    let after_event_id = query.after_event_id.or(query.after_seq).unwrap_or(0);
     let project_id = normalize_project_id(query.project_id.as_deref());
     // Subscribe BEFORE any SQLite catch-up query so events emitted while the replay is
     // running are buffered by the broadcast receiver and deduplicated by cursor.
@@ -1086,3 +1211,47 @@ pub struct StatusSnapshot {
 
 /// Response of `POST /api/v1/retention/enforce`.
 pub type RetentionResponse = RetentionReport;
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn review_0c13_sync_work_competes_with_async_jobs_and_releases_capacity() {
+        let workspace = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(format!("permit-{}", generate_token().unwrap()));
+        let running = start_server(ServerConfig {
+            workspace_root: workspace.clone(),
+            worker_path: std::env::current_exe().unwrap(),
+            max_concurrency: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let state = &running.state;
+        state
+            .active_tasks
+            .lock()
+            .unwrap()
+            .insert("async".into(), Arc::new(AtomicBool::new(false)));
+        assert!(matches!(
+            state.reserve_worker(),
+            Err(StatusCode::TOO_MANY_REQUESTS)
+        ));
+        state.active_tasks.lock().unwrap().remove("async");
+        let permit = state.reserve_worker().unwrap();
+        assert_eq!(state.active_tasks.lock().unwrap().len(), 1);
+        assert!(matches!(
+            state.reserve_worker(),
+            Err(StatusCode::TOO_MANY_REQUESTS)
+        ));
+        drop(permit);
+        assert!(state.active_tasks.lock().unwrap().is_empty());
+        running.trigger_shutdown();
+        running.wait().await;
+        fs::remove_dir_all(workspace).unwrap();
+    }
+}

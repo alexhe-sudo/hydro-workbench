@@ -1,16 +1,28 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { onMounted, watch } from "vue";
 import { CheckCircle2, AlertTriangle, XCircle, Info, PanelBottom } from "lucide-vue-next";
-import { workbenchState, initializeWorkbench } from "./stores/workbench";
+import { workbenchState, initializeWorkbench, handleImportCommitted } from "./stores/workbench";
+import { onProjectContextChanged, setImportWizardCommitHooks } from "./stores/importWizard";
 import TopToolbar from "./components/TopToolbar.vue";
 import ScenarioTreePanel from "./components/ScenarioTreePanel.vue";
 import NetworkMapCanvas from "./components/NetworkMapCanvas.vue";
 import RightInspector from "./components/RightInspector.vue";
 import BottomWorkbenchDrawer from "./components/BottomWorkbenchDrawer.vue";
 import ImportProjectModal from "./components/ImportProjectModal.vue";
+import ImportWizard from "./components/import/ImportWizard.vue";
 import ExportReportModal from "./components/ExportReportModal.vue";
 
+watch(
+  () => workbenchState.activeProjectId,
+  (nextId) => {
+    onProjectContextChanged(nextId);
+  }
+);
+
 onMounted(() => {
+  setImportWizardCommitHooks({
+    onCommitted: (result, autoRun) => handleImportCommitted(result, autoRun),
+  });
   void initializeWorkbench();
 });
 </script>
@@ -36,6 +48,10 @@ onMounted(() => {
 
     <footer class="status-bar">
       <div class="status-left mono">
+        <span v-if="workbenchState.serverStatus">
+          主服务: {{ workbenchState.serverStatus.listen_addr }} (PID {{ workbenchState.serverStatus.pid }}) · 知识包: {{ workbenchState.serverStatus.standards_status }}
+        </span>
+        <span v-if="workbenchState.serverStatus && workbenchState.bootstrap" class="sep">|</span>
         <span v-if="workbenchState.bootstrap">
           工作区: {{ workbenchState.bootstrap.workspace_root }}
         </span>
@@ -56,6 +72,7 @@ onMounted(() => {
     </footer>
 
     <ImportProjectModal />
+    <ImportWizard />
     <ExportReportModal />
 
     <!-- Toast notifications -->

@@ -1,0 +1,53 @@
+# SYNTHETIC TEST FIXTURE ONLY - NOT A REAL STANDARD.
+# Structured block format import with page table and formula proofreading.
+[page]
+page_id: SYN-S1
+printed_page: 7
+pdf_page: 9
+locator: SYN-S1
+note: synthetic structured page
+[/page]
+[clause]
+clause_uid: SYN-STRUCT-001
+standard_code: SYN-TEST-002
+edition: synthetic
+clause_no: 3.1
+title: 合成结构化文本条款
+summary: 合成测试数据：结构化文本块导入，不是真实规范。
+explanation_summary: 合成说明：结构化文本块导入测试。
+table_note: 合成表注：仅用于导入测试。
+jurisdiction: Project
+effective_from: 2024-01-01
+effective_until:
+status: Active
+superseded_by:
+normative_mandatory: false
+source_category: StandardClause
+verification_status: Verified
+source_page: SYN-S1
+authorization_scope: 合成测试夹具，仅用于离线测试，禁止正式引用
+authority_source: SYNTHETIC TEST FIXTURE ONLY
+page_id: SYN-S1
+source_id: SYN-TEST-002
+[/clause]
+[value]
+clause_uid: SYN-STRUCT-001
+value_key: structured_limit
+value_text: 0.5
+unit: h/D
+value_kind: normative_limit
+page_id: SYN-S1
+source_page: SYN-S1
+note: 合成结构化取值
+[/value]
+[formula]
+formula_id: syn-struct-f1
+clause_uid: SYN-STRUCT-001
+expression: ratio * 2
+expected: 1.0
+tolerance: 1e-9
+variables: {"ratio": 0.5}
+unit: h/D
+page_id: SYN-S1
+note: 合成结构化公式校对
+[/formula]

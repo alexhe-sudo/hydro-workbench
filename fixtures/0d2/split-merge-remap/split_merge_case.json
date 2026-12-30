@@ -1,0 +1,8 @@
+{
+  "description": "Original pipe P12 (DN300, hard constraint: forbid downsizing) split at manhole M2 into P12-A and P12-B.",
+  "baseline_object_id": "P12",
+  "split_result_ids": ["P12-A", "P12-B"],
+  "expected_remap_kind": "split",
+  "expected_binding_state": "pending_review",
+  "expected_blocking_commit": true
+}

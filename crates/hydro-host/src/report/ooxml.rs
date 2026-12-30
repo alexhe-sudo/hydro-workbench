@@ -548,7 +548,8 @@ impl ReportRenderer for OoxmlTemplateRenderer {
             None => build_default_template_docx_bytes()?,
         };
         let bindings = TemplateBindings::from_view_model(view_model, charts);
-        let docx_bytes = fill_template_docx(&template_bytes, &bindings)?;
+        let appendix = crate::report::appendix::build_evidence_appendix(view_model);
+        let docx_bytes = fill_template_docx(&template_bytes, &bindings, &appendix)?;
         let (view_model_path, chart_svg_paths, chart_png_paths) =
             write_companion_outputs(view_model, charts, options)?;
         atomic_write_bytes(output_docx_path, &docx_bytes)?;
@@ -1629,7 +1630,48 @@ fn is_fillable_part(name: &str) -> bool {
     is_header || is_footer
 }
 
-fn fill_template_docx(template_bytes: &[u8], bindings: &TemplateBindings<'_>) -> Result<Vec<u8>> {
+fn append_evidence_appendix(
+    document: &mut XmlDocument,
+    appendix: &crate::report::appendix::EvidenceAppendix,
+) -> Result<()> {
+    let fragment = crate::report::template::evidence_appendix_xml(appendix);
+    let wrapped = format!("<w:appendixRoot>{fragment}</w:appendixRoot>");
+    let parsed = parse_xml(&wrapped)
+        .map_err(|error| ReportError::InvalidTemplate(format!("共享证据附录 XML 无效：{error}")))?;
+    let Some(fragment_root) = parsed.root() else {
+        return Ok(());
+    };
+    let nodes: Vec<XmlNode> = fragment_root.children.clone();
+    let Some(root) = document.root_mut() else {
+        return Ok(());
+    };
+    let Some(body) = root
+        .children
+        .iter_mut()
+        .filter_map(XmlNode::as_element_mut)
+        .find(|element| element.name == "w:body" || element.name == "body")
+    else {
+        return Ok(());
+    };
+    let insert_at = body
+        .children
+        .iter()
+        .position(|node| {
+            node.as_element()
+                .is_some_and(|element| element.name == "w:sectPr" || element.name == "sectPr")
+        })
+        .unwrap_or(body.children.len());
+    for (offset, node) in nodes.into_iter().enumerate() {
+        body.children.insert(insert_at + offset, node);
+    }
+    Ok(())
+}
+
+fn fill_template_docx(
+    template_bytes: &[u8],
+    bindings: &TemplateBindings<'_>,
+    appendix: &crate::report::appendix::EvidenceAppendix,
+) -> Result<Vec<u8>> {
     const MAX_ZIP_ENTRIES: usize = 2048;
     const MAX_ZIP_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
     const MAX_ZIP_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
@@ -1762,6 +1804,10 @@ fn fill_template_docx(template_bytes: &[u8], bindings: &TemplateBindings<'_>) ->
                 allow_images,
                 &mut changed,
             );
+        }
+        if name == DOCUMENT_PART {
+            append_evidence_appendix(&mut document, appendix)?;
+            changed = true;
         }
         if changed {
             replacements.insert(name, serialize_xml(&document)?);
@@ -2119,6 +2165,7 @@ pub(crate) fn sample_view_model_for_tests(dual: bool) -> ReportViewModel {
         comparison,
         figures,
         evidence_traces,
+        project_evidence: hydro_domain::report::ProjectEvidenceAppendix::default(),
     }
 }
 

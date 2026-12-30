@@ -902,6 +902,294 @@ fn header_row(widths: &[u32], headers: &[&str]) -> String {
     row
 }
 
+/// 为超长连续 ASCII 标识（如 64 位哈希）插入零宽断行机会，避免窄列溢出遮挡。
+fn wrap_long_tokens(text: &str) -> String {
+    const RUN_THRESHOLD: usize = 32;
+    const CHUNK: usize = 8;
+    let mut out = String::with_capacity(text.len() + text.len() / CHUNK);
+    let mut run: Vec<char> = Vec::new();
+    let flush = |run: &mut Vec<char>, out: &mut String| {
+        if run.len() >= RUN_THRESHOLD {
+            for (index, ch) in run.iter().enumerate() {
+                out.push(*ch);
+                if (index + 1) % CHUNK == 0 {
+                    out.push('\u{200B}');
+                }
+            }
+        } else {
+            out.extend(run.iter());
+        }
+        run.clear();
+    };
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '/' | ':' | '_' | '-' | '+' | '=') {
+            run.push(ch);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(ch);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+fn appendix_table(widths: &[u32], headers: &[&str], rows: &[Vec<String>]) -> String {
+    let mut table = table_start(widths);
+    table.push_str(&header_row(widths, headers));
+    if rows.is_empty() {
+        let mut row = row_open(true, false).to_owned();
+        for width in widths {
+            row.push_str(&static_cell(*width, "TableText", "无", None));
+        }
+        row.push_str("</w:tr>");
+        table.push_str(&row);
+    } else {
+        for cells in rows {
+            let mut row = row_open(true, false).to_owned();
+            for (index, width) in widths.iter().enumerate() {
+                let text = cells.get(index).map_or("N/A", String::as_str);
+                row.push_str(&static_cell(
+                    *width,
+                    "TableText",
+                    &wrap_long_tokens(text),
+                    None,
+                ));
+            }
+            row.push_str("</w:tr>");
+            table.push_str(&row);
+        }
+    }
+    table.push_str("</w:tbl>");
+    table
+}
+
+/// 生成 Word 共享证据附录 XML 片段；内容与 Typst PDF 共用同一 [`EvidenceAppendix`]。
+pub(crate) fn evidence_appendix_xml(
+    appendix: &crate::report::appendix::EvidenceAppendix,
+) -> String {
+    let source = &appendix.source;
+    let mut body = String::new();
+    // 共享证据附录另起一页，长表跨页时配合重复表头与页脚页码保持可见。
+    body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+    body.push_str(&styled_paragraph("Heading1", "8 共享证据附录"));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        "本附录由 Word 与 Typst PDF 共用同一证据模型生成，逐项核对同源数值、四轴状态、造价口径、规范引用、人工复核、缺证清单与项目资料证据复核追溯。",
+    ));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        &format!(
+            "来源：报告 {}；项目 {}（{}）；场景 {}（{}）；模型哈希 {}；运行 {}；模拟键 {}；规则集 {} {}；引擎 {} {}。",
+            source.report_id,
+            source.project_name,
+            source.project_id,
+            source.scenario_name,
+            source.scenario_id,
+            source.doc_hash,
+            source.run_id,
+            source.simulation_key,
+            source.ruleset_id,
+            source.ruleset_version,
+            source.engine_name,
+            source.engine_tag
+        ),
+    ));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        &format!(
+            "人工复核标记：{} 综合声明：{} 数值策略说明：{}",
+            appendix.human_review_flag, appendix.overall_disclaimer, appendix.numerical_policy_note
+        ),
+    ));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        &format!("缺证摘要：{}。", appendix.missing_summary),
+    ));
+
+    body.push_str(&styled_paragraph("Heading2", "8.1 同源数值"));
+    body.push_str(&table_caption("表 7 共享证据附录：同源数值摘要"));
+    let numeric_rows: Vec<Vec<String>> = appendix
+        .numeric_rows
+        .iter()
+        .map(|row| {
+            vec![
+                row.label.clone(),
+                row.display_value.clone(),
+                row.raw_value.clone(),
+                row.source.clone(),
+            ]
+        })
+        .collect();
+    body.push_str(&appendix_table(
+        &[2000, 1800, 1800, 3000],
+        &["指标名称", "展示值", "原始值", "来源"],
+        &numeric_rows,
+    ));
+
+    body.push_str(&styled_paragraph("Heading2", "8.2 四轴状态"));
+    body.push_str(&table_caption("表 8 共享证据附录：四轴状态"));
+    let axis_rows: Vec<Vec<String>> = appendix
+        .four_axis_rows
+        .iter()
+        .map(|row| {
+            vec![
+                row.axis_label.clone(),
+                row.status_code.clone(),
+                row.status_label.clone(),
+                row.reasons.clone(),
+            ]
+        })
+        .collect();
+    body.push_str(&appendix_table(
+        &[1400, 1400, 1200, 4600],
+        &["评价轴", "状态码", "状态", "原因"],
+        &axis_rows,
+    ));
+
+    body.push_str(&styled_paragraph("Heading2", "8.3 造价口径"));
+    body.push_str(&table_caption("表 9 共享证据附录：造价口径"));
+    let cost_rows: Vec<Vec<String>> = appendix
+        .cost_rows
+        .iter()
+        .map(|row| vec![row.item.clone(), row.value.clone()])
+        .collect();
+    body.push_str(&appendix_table(
+        &[1800, 6800],
+        &["项目", "内容"],
+        &cost_rows,
+    ));
+
+    body.push_str(&styled_paragraph("Heading2", "8.4 规范引用"));
+    body.push_str(&table_caption("表 10 共享证据附录：规范引用"));
+    let citation_rows: Vec<Vec<String>> = appendix
+        .citation_rows
+        .iter()
+        .map(|row| {
+            vec![
+                row.rule_id.clone(),
+                row.rule_name.clone(),
+                row.standard_clause.clone(),
+                row.severity.clone(),
+                row.citation_status.clone(),
+                row.source_basis.clone(),
+            ]
+        })
+        .collect();
+    body.push_str(&appendix_table(
+        &[1300, 1300, 1500, 1000, 1100, 2400],
+        &[
+            "规则编号",
+            "规则名称",
+            "标准条款",
+            "级别",
+            "引用状态",
+            "来源依据",
+        ],
+        &citation_rows,
+    ));
+
+    body.push_str(&styled_paragraph("Heading2", "8.5 人工复核"));
+    body.push_str(&table_caption("表 11 共享证据附录：人工复核清单"));
+    let review_rows: Vec<Vec<String>> = appendix
+        .review_rows
+        .iter()
+        .map(|row| {
+            vec![
+                row.rule_id.clone(),
+                row.rule_name.clone(),
+                row.standard_clause.clone(),
+                row.status_label.clone(),
+                row.review_label.clone(),
+                row.reason.clone(),
+            ]
+        })
+        .collect();
+    body.push_str(&appendix_table(
+        &[1200, 1300, 1600, 1000, 1100, 2400],
+        &[
+            "规则编号",
+            "规则名称",
+            "标准条款",
+            "状态",
+            "复核标记",
+            "判定依据",
+        ],
+        &review_rows,
+    ));
+
+    body.push_str(&styled_paragraph("Heading2", "8.6 缺证清单"));
+    body.push_str(&table_caption("表 12 共享证据附录：缺证清单"));
+    let missing_rows: Vec<Vec<String>> = appendix
+        .missing_rows
+        .iter()
+        .map(|row| vec![row.category.clone(), row.item.clone(), row.detail.clone()])
+        .collect();
+    body.push_str(&appendix_table(
+        &[1400, 2400, 4800],
+        &["类别", "条目", "缺证说明"],
+        &missing_rows,
+    ));
+
+    let project_evidence = &appendix.project_evidence;
+    body.push_str(&styled_paragraph("Heading2", "8.7 项目资料证据复核追溯"));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        &project_evidence.snapshot_note,
+    ));
+    body.push_str(&table_caption("表 13 项目资料证据复核追溯（仅已确认记录）"));
+    let project_evidence_rows: Vec<Vec<String>> = project_evidence
+        .confirmed_rows
+        .iter()
+        .map(|row| {
+            vec![
+                row.evidence_id.clone(),
+                row.file_name.clone(),
+                row.content_hash.clone(),
+                row.locator.clone(),
+                format!("{}；{}", row.raw_value, row.unit_conversion),
+                format!(
+                    "{} / {} / {}",
+                    row.reviewer, row.reviewed_on, row.review_note
+                ),
+                row.version.clone(),
+                row.flags.clone(),
+            ]
+        })
+        .collect();
+    body.push_str(&appendix_table(
+        &[800, 1100, 1300, 1000, 1800, 1800, 700, 500],
+        &[
+            "编号",
+            "文件名",
+            "哈希",
+            "页表行项",
+            "原值与单位/换算",
+            "复核人/日期/说明",
+            "版本",
+            "标记",
+        ],
+        &project_evidence_rows,
+    ));
+
+    body.push_str(&styled_paragraph("Heading2", "8.8 待复核与已驳回披露"));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        &format!(
+            "待复核披露：{} 已驳回披露：{}",
+            project_evidence.pending_disclosure, project_evidence.rejected_disclosure
+        ),
+    ));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        &project_evidence.review_disclaimer,
+    ));
+    body.push_str(&styled_paragraph(
+        "BodyText",
+        "以上附录由共享证据模型自动生成；未提供的比选或造价信息以明确的缺省说明呈现。",
+    ));
+    body
+}
+
 fn template_table(
     widths: &[u32],
     headers: &[&str],

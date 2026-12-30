@@ -238,6 +238,8 @@ fn invalid_units_missing_parameters_and_external_writes_are_rejected() {
 #[test]
 fn timeout_kills_worker_and_spawned_child() {
     let root = Temp::new("timeout");
+    // Keep the timeout generous enough for cold worker+child startup under
+    // parallel test load while still proving the timeout path kills the tree.
     let exec = run_worker(
         worker(),
         &root.0,
@@ -247,7 +249,7 @@ fn timeout_kills_worker_and_spawned_child() {
             "--child-pid-file",
             "child pid.txt",
         ],
-        Duration::from_millis(1500),
+        Duration::from_secs(5),
     )
     .unwrap();
     assert_eq!(exec.status, ExecutionStatus::TimedOut);

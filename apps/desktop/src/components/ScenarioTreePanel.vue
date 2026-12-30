@@ -1,11 +1,24 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Layers, FolderOpen, Network } from "lucide-vue-next";
+import { computed, ref, watch } from "vue";
+import { ClipboardCheck, Layers, FolderOpen, Network } from "lucide-vue-next";
+import EvidenceDialog from "./EvidenceDialog.vue";
 import { workbenchState, activeProject, allScenarioNodes } from "../stores/workbench";
 import { formatNumber } from "../types/hydro";
 import ScenarioTreeNodeItem from "./ScenarioTreeNodeItem.vue";
 
+const reviewing = ref(false);
+watch(() => workbenchState.activeProjectId, () => { reviewing.value = false; }, { flush: "sync" });
 const summaryStats = computed(() => {
+  const meta = workbenchState.networkMeta;
+  if (meta) {
+    return {
+      nodeCount: meta.node_count,
+      linkCount: meta.link_count,
+      totalLen: workbenchState.totalPipeLengthM,
+      headlossOrRouting: meta.headloss_or_routing,
+      flowUnit: meta.flow_unit,
+    };
+  }
   const view = workbenchState.networkView;
   if (!view) return null;
   const totalLen = view.links.reduce((acc, l) => acc + (l.length_m ?? 0), 0);
@@ -13,6 +26,8 @@ const summaryStats = computed(() => {
     nodeCount: view.nodes.length,
     linkCount: view.links.length,
     totalLen,
+    headlossOrRouting: view.headloss_or_routing,
+    flowUnit: view.flow_unit,
   };
 });
 </script>
@@ -42,11 +57,17 @@ const summaryStats = computed(() => {
           <span class="stat-val num">{{ formatNumber(summaryStats.totalLen, 0) }}</span>
         </div>
       </div>
-      <div v-if="workbenchState.networkView" class="summary-meta">
-        <span>水力公式：{{ workbenchState.networkView.headloss_or_routing }}</span>
-        <span>单位：{{ workbenchState.networkView.flow_unit }}</span>
+      <div v-if="summaryStats" class="summary-meta">
+        <span>水力公式：{{ summaryStats.headlossOrRouting }}</span>
+        <span>单位：{{ summaryStats.flowUnit }}</span>
       </div>
     </div>
+
+    <button v-if="activeProject" class="btn evidence-link" @click="reviewing = true">
+      <ClipboardCheck :size="15" />甲方资料复核
+    </button>
+    <EvidenceDialog v-if="reviewing && activeProject" :key="activeProject.project_id"
+      :project="activeProject.project_id" :name="activeProject.name" @close="reviewing = false" />
 
     <div class="tree-scroll">
       <template v-if="workbenchState.scenarioTree.length > 0">
@@ -158,6 +179,8 @@ const summaryStats = computed(() => {
   font-size: 11px;
   color: var(--ink-secondary);
 }
+
+.evidence-link { margin: 9px 10px 0; flex-shrink: 0; color: var(--brand); }
 
 .tree-scroll {
   flex: 1;
