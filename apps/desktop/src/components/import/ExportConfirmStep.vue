@@ -45,9 +45,9 @@ async function handleCommit(): Promise<void> {
   <div class="step-pane">
     <div class="step-header">
       <div>
-        <h3>⑦ 确定性 INP 导出预览、四状态核验与原子提交</h3>
+        <h3>⑦ 核对 INP 并创建工况</h3>
         <p class="hint">
-          导出前自动执行 INP 回读解析、领域算前验证（拒绝 HardBlock）及拓扑参数一致性核对；修改任意来源、映射、修复或约束将自动作废旧预览凭据。
+          导出前会重新读取 INP，核对拓扑和参数。存在阻断项时无法提交。更改来源、映射、修复或约束后，请重新预览。
         </p>
       </div>
       <button
@@ -56,7 +56,7 @@ async function handleCommit(): Promise<void> {
         @click="previewExport(scenarioName)"
       >
         <FileCheck2 :size="14" />
-        {{ importWizardState.busy.previewingExport ? "正在回读核验并冻结..." : "生成冻结导出预览" }}
+        {{ importWizardState.busy.previewingExport ? "正在核对 INP…" : "预览导出文件" }}
       </button>
     </div>
 
@@ -84,7 +84,7 @@ async function handleCommit(): Promise<void> {
         </div>
         <div class="r-card neutral">
           <span class="r-label">④ 求解与合规</span>
-          <strong>未求解 / 未评价（须独立 Worker 实算）</strong>
+          <strong>尚未求解，暂无评价</strong>
         </div>
       </div>
 
@@ -98,7 +98,7 @@ async function handleCommit(): Promise<void> {
       </div>
 
       <div v-if="importWizardState.exportPreview.explicit_defaults.length > 0" class="defaults-box">
-        <h5>显式采用默认值清单（绝不静默填零）</h5>
+        <h5>采用默认值的字段</h5>
         <ul>
           <li
             v-for="(d, idx) in importWizardState.exportPreview.explicit_defaults.slice(0, 20)"
@@ -127,7 +127,7 @@ async function handleCommit(): Promise<void> {
         </div>
         <label class="checkbox-row">
           <input v-model="autoRun" type="checkbox" />
-          <span>提交成功后自动向新绑定的正式工况发起独立 Worker 水力求解</span>
+          <span>提交后自动求解新工况</span>
         </label>
 
         <button
@@ -136,14 +136,14 @@ async function handleCommit(): Promise<void> {
           @click="handleCommit"
         >
           <Rocket :size="15" />
-          {{ importWizardState.busy.committing ? "正在原子提交..." : "原子提交并生成正式工况" }}
+          {{ importWizardState.busy.committing ? "正在提交…" : "提交并创建工况" }}
         </button>
       </div>
     </div>
 
     <div v-else class="empty-box">
       <ShieldCheck :size="16" />
-      <span>清零红色阻断并复核完硬约束后，点击右上角「生成冻结导出预览」以签发一次性冻结凭据。</span>
+      <span>处理红色阻断项并复核硬约束后，点「预览导出文件」。每次预览只能提交一次。</span>
     </div>
   </div>
 </template>

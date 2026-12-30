@@ -95,7 +95,7 @@ async function handleSubmitReviews(): Promise<void> {
       </div>
 
       <div v-if="importWizardState.dependencyImpacts.length === 0" class="muted-empty">
-        当前未触发既有硬约束或正式规范引用失效影响。
+        现有硬约束和规范引用仍然有效。
       </div>
       <div v-else class="impact-list">
         <div

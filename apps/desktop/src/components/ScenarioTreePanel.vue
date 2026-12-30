@@ -82,17 +82,17 @@ const summaryStats = computed(() => {
       <div v-else class="empty-tree">
         <Network :size="28" class="empty-icon" />
         <p class="empty-title">尚未导入管网模型</p>
-        <p class="empty-desc">导入真实 `.inp` 或使用内置给水/排水基准算例开启工况树。</p>
+        <p class="empty-desc">导入 .inp 文件后，这里会列出基准工况和各个方案。</p>
         <button class="btn btn-primary btn-sm" @click="workbenchState.importModalOpen = true">
           <FolderOpen :size="13" />
-          导入 / 体验算例
+          导入模型或算例
         </button>
       </div>
     </div>
 
     <div class="panel-footer">
       <div class="legend-hint">
-        点击节点切换工况；点击图钉设基准，自动触发双工况指标与造价对比。
+        选择工况查看结果。点图钉设为比较基准。
       </div>
     </div>
   </aside>

@@ -253,7 +253,7 @@ function extremeSourceLabel(src: string | null): string {
               @click="installSampleStandardsPack"
             >
               <Database :size="11" />
-              一键安装离线样本规范包
+              安装离线示例规范包
             </button>
           </div>
         </div>
@@ -263,9 +263,9 @@ function extremeSourceLabel(src: string | null): string {
     <div v-else class="empty-audit">
       <ShieldCheck v-if="workbenchState.activeScenarioId" :size="28" class="empty-ico" />
       <AlertTriangle v-else :size="28" class="empty-ico" />
-      <h4>当前工况尚未生成四轴审计结果</h4>
+      <h4>当前工况暂无评价结果</h4>
       <p>
-        点击顶部 <b>「运行求解」</b> 启动独立 Worker 求解器，系统将自动产出互不混同的四轴评价（执行 / 数值 / 合规 / 数据）与国标条文核查表。
+        点顶部的<b>「运行求解」</b>，查看执行状态、数值稳定性、工程合规性、数据充分性和条文核查结果。
       </p>
     </div>
   </div>

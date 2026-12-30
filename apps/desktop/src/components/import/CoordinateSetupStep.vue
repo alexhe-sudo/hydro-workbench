@@ -148,7 +148,7 @@ const AXES: Array<{ value: AxisOrder; label: string }> = [
       <div class="card">
         <h4>高程基准与配准容差（项目配置）</h4>
         <div class="field">
-          <label>高程基准名称（未知时保持空白，绝不由水平配准代解）</label>
+          <label>高程基准名称（未知请留空）</label>
           <input
             v-model="importWizardState.crs.vertical_datum"
             class="input"

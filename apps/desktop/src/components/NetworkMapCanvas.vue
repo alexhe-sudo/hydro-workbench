@@ -707,12 +707,12 @@ const selectedSummary = computed(() => {
     <div v-if="!activeMeta" class="map-empty">
       <div class="empty-card card">
         <Info :size="20" class="empty-ico" />
-        <h3>给排水管网工程视图就绪</h3>
+        <h3>导入模型，查看管网</h3>
         <p>
-          点击左上角 <b>「导入 .inp」</b> 选择本地 EPANET / SWMM 模型，或一键加载内置市政给水/排水基准算例，即可开展管网可视化、框选调参、四轴合规审计与可编辑 Word 计算书导出。
+          选择本地 EPANET 或 SWMM 文件。没有 .inp 文件时，可以先试试给水或排水算例。
         </p>
         <button class="btn btn-primary" @click="workbenchState.importModalOpen = true">
-          打开导入向导
+          选择模型或算例
         </button>
       </div>
     </div>

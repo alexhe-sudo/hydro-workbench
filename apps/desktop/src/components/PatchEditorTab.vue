@@ -305,7 +305,7 @@ async function onCommitBranch(): Promise<void> {
         <span v-if="selectedNodes.length > 8" class="id-chip more">+{{ selectedNodes.length - 8 }} 节点</span>
       </div>
       <p v-else class="sel-hint">
-        在地图单击选中单个对象，或切换顶部「框选」工具（或按住 Shift 拖拽）批量圈选管段与节点。
+        单击地图选择对象。要同时选择多条管段或多个节点，请用「框选」或按住 Shift 拖动。
       </p>
     </div>
 
@@ -406,7 +406,7 @@ async function onCommitBranch(): Promise<void> {
       >
         <Loader2 v-if="workbenchState.busy.previewingPatch" :size="14" class="spin" />
         <Eye v-else :size="14" />
-        生成冻结 Patch 预览与造价预估
+        预览修改并估算造价
       </button>
     </div>
 
@@ -509,7 +509,7 @@ async function onCommitBranch(): Promise<void> {
         </label>
         <label class="check-line">
           <input v-model="autoRunAfterBranch" type="checkbox" />
-          <span>分叉后立即调用独立 Worker 重算并触发双工况对比</span>
+          <span>创建后立即求解新工况，并与原工况比较</span>
         </label>
         <button
           class="btn btn-teal"
@@ -519,7 +519,7 @@ async function onCommitBranch(): Promise<void> {
         >
           <Loader2 v-if="workbenchState.busy.branching" :size="14" class="spin" />
           <GitBranchPlus v-else :size="14" />
-          {{ hasHardBlock ? "存在 HardBlock 无法提交" : "提交并分叉新工况" }}
+          {{ hasHardBlock ? "请先处理阻断项" : "提交并创建新工况" }}
         </button>
       </div>
     </div>

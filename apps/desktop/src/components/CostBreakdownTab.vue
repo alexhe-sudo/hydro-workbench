@@ -80,7 +80,7 @@ const completenessBadge = computed(() => {
 
     <div v-else class="empty-cost">
       <Coins :size="26" class="empty-ico" />
-      <p>选中工况后自动展示基于标准管材目录的基础造价与工程量估算。</p>
+      <p>选择工况，按管材目录估算工程量和造价。</p>
     </div>
   </div>
 </template>

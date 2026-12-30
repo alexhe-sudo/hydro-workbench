@@ -33,7 +33,7 @@ function applySample(sample: SampleModelInfo): void {
 
 async function onSubmit(): Promise<void> {
   if (!projectName.value.trim() || !inpPath.value.trim()) {
-    pushToast("warn", "请填写项目名称并选择 .inp 文件路径");
+    pushToast("warn", "请填写项目名称并选择 .inp 文件");
     return;
   }
   const ok = await importProject({
@@ -55,7 +55,7 @@ async function onSubmit(): Promise<void> {
   <div v-if="workbenchState.importModalOpen" class="modal-backdrop" @click.self="workbenchState.importModalOpen = false">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 class="modal-title">导入给排水管网模型 (.inp)</h3>
+        <h3 class="modal-title">导入管网模型</h3>
         <button class="btn btn-icon btn-ghost" @click="workbenchState.importModalOpen = false">
           <X :size="16" />
         </button>
@@ -65,7 +65,7 @@ async function onSubmit(): Promise<void> {
         <div v-if="(workbenchState.bootstrap?.sample_models.length ?? 0) > 0" class="samples-box">
           <div class="samples-head">
             <Sparkles :size="13" />
-            <span>快速载入仓内官方 / 工程回归算例</span>
+            <span>给水和排水算例</span>
           </div>
           <div class="samples-grid">
             <button
@@ -93,7 +93,7 @@ async function onSubmit(): Promise<void> {
             <input
               v-model="inpPath"
               type="text"
-              placeholder="点击右侧选择本地 EPANET / SWMM .inp 文件..."
+              placeholder="选择 EPANET 或 SWMM 的 .inp 文件"
               class="input mono"
             />
             <button type="button" class="btn" @click="onBrowseInp">
@@ -106,10 +106,10 @@ async function onSubmit(): Promise<void> {
         <div class="grid-2">
           <label>
             <span class="field-label">项目名称</span>
-            <input v-model="projectName" type="text" placeholder="如：XX片区给水管网改造" class="input" />
+            <input v-model="projectName" type="text" placeholder="例如：东城片区给水管网改造" class="input" />
           </label>
           <label>
-            <span class="field-label">初始基准工况类型</span>
+            <span class="field-label">基准工况类型</span>
             <select v-model="scenarioType" class="select">
               <option value="Normal">常规工况 (Normal)</option>
               <option value="Fire">消防校核 (Fire)</option>
@@ -134,7 +134,7 @@ async function onSubmit(): Promise<void> {
           @click="onSubmit"
         >
           <Loader2 v-if="workbenchState.busy.loading" :size="14" class="spin" />
-          确认导入并建立基准工况
+          导入并建立基准工况
         </button>
       </div>
     </div>

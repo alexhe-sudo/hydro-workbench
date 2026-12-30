@@ -32,7 +32,7 @@ onMounted(() => {
     <TopToolbar />
 
     <div v-if="workbenchState.initialized && !workbenchState.tauriAvailable" class="runtime-banner">
-      当前运行在纯浏览器前端预览模式下（未连接 Tauri 原生宿主）。请通过 <b>hydro-desktop</b> 桌面端运行以启用本地 SQLite、独立求解器 Worker 与可编辑 Word 导出。
+      浏览器仅供预览。请打开 <b>hydro-desktop</b> 桌面端，保存项目、运行求解或导出 Word 计算书。
     </div>
 
     <main class="workspace-body">

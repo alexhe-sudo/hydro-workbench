@@ -94,7 +94,7 @@ async function openReportPreviewAndModal(): Promise<void> {
           :disabled="workbenchState.projects.length === 0"
           @change="onProjectChange"
         >
-          <option v-if="workbenchState.projects.length === 0" value="">暂无项目 — 请导入 .inp 模型</option>
+          <option v-if="workbenchState.projects.length === 0" value="">请选择或导入项目</option>
           <option v-for="p in workbenchState.projects" :key="p.project_id" :value="p.project_id">
             [{{ p.engine.toUpperCase() }}] {{ p.name }}
           </option>
@@ -107,7 +107,7 @@ async function openReportPreviewAndModal(): Promise<void> {
 
         <button
           class="btn"
-          title="从 DXF / Excel / CSV / GeoJSON 多源底图清洗建网或既有项目重导入"
+          title="用 DXF、Excel、CSV 或 GeoJSON 建网，或更新已有项目"
           @click="
             openImportWizard({
               projectId: workbenchState.activeProjectId,
@@ -139,7 +139,7 @@ async function openReportPreviewAndModal(): Promise<void> {
         title="未检测到 hydro-worker.exe，请先执行 cargo build -p hydro-worker"
       >
         <AlertTriangle :size="14" />
-        Worker 未就绪
+        求解器未就绪
       </div>
 
       <div class="run-group">
@@ -157,7 +157,7 @@ async function openReportPreviewAndModal(): Promise<void> {
         <button v-else class="btn btn-primary" :disabled="!canRun" @click="runActiveScenario">
           <Loader2 v-if="workbenchState.busy.running" :size="14" class="spin" />
           <Play v-else :size="14" />
-          {{ workbenchState.busy.running ? "Worker 求解中..." : "运行求解" }}
+          {{ workbenchState.busy.running ? "正在求解…" : "运行求解" }}
         </button>
         <button
           class="btn btn-icon"
@@ -183,7 +183,7 @@ async function openReportPreviewAndModal(): Promise<void> {
             </select>
           </label>
           <p class="popover-hint">
-            为防止虚假 PASS，请如实勾选模型实际具备的能力；未勾选时对应国标条文将明确判定为 <b>UNKNOWN</b> 或 <b>N/A</b>。
+            只勾选模型具备的能力。未勾选时，相关条文会标为 <b>UNKNOWN</b>（无法判定）或 <b>N/A</b>（不适用）。
           </p>
 
           <div v-if="isEpanet" class="popover-section">

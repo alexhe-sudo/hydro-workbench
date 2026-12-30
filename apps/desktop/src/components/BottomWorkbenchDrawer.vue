@@ -401,7 +401,7 @@ watch(
         >
           <Loader2 v-if="workbenchState.busy.previewingReport" :size="12" class="spin" />
           <RefreshCw v-else :size="12" />
-          刷新同源预览
+          刷新预览
         </button>
 
         <button
@@ -517,7 +517,7 @@ watch(
 
           <div v-else class="cmp-empty">
             <p>
-              在左侧工况树点击某个工况的 <b>图钉按钮</b> 设为基准，或在上方下拉框选择基准工况，即可查看双工况指标、规范条文与造价增量对比。
+              从上方列表选择基准工况，或点左侧工况旁的<b>图钉</b>，比较水力指标、条文核查结果和造价。
             </p>
           </div>
         </div>
@@ -528,7 +528,7 @@ watch(
             v-if="!hasChartData"
             class="chart-placeholder"
           >
-            完成工况求解后将自动渲染水力时程 / 分布 / 对比图表
+            求解完成后，这里会显示水力指标图表。
           </div>
         </div>
       </div>
@@ -583,8 +583,8 @@ watch(
         </template>
 
         <div v-else class="cmp-empty full-w">
-          <p v-if="workbenchState.busy.previewingReport">正在组装 ReportViewModel 并渲染同源高清矢量图表...</p>
-          <p v-else>请先运行当前工况求解，随后点击「刷新同源预览」查看与导出 Word 完全一致的章节与高清图表。</p>
+          <p v-if="workbenchState.busy.previewingReport">正在生成计算书预览…</p>
+          <p v-else>先求解当前工况，再点「刷新预览」查看计算书和图表。</p>
         </div>
       </div>
 

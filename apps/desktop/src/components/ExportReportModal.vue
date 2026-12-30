@@ -109,7 +109,7 @@ async function onPreviewInDrawer(): Promise<void> {
           </button>
         </div>
         <div class="notice-box info">
-          两种格式均使用当前工况的最新有效运行。{{ format === 'pdf' ? 'PDF 需要主服务已配置本地 Typst。' : '导出后可用 Word 或 WPS 继续编辑。' }}
+          两种格式都采用当前工况最近一次有效的计算结果。{{ format === 'pdf' ? 'PDF 需要主服务已配置本地 Typst。' : '导出后可用 Word 或 WPS 继续编辑。' }}
         </div>
 
         <div class="summary-kv">
@@ -136,7 +136,7 @@ async function onPreviewInDrawer(): Promise<void> {
             v-model="authorNote"
             rows="2"
             class="textarea"
-            placeholder="例如：本次校核依据实测管径摸查资料，供初步设计审查复核。"
+            placeholder="例如：管径取自现场测量记录，供初步设计审查。"
           />
         </label>
 

@@ -170,7 +170,7 @@ function refreshAll(): void {
       </div>
 
       <p class="gov-hint">
-        AI 通过 MCP/REST 提交的 Patch 预览均在此冻结等待注册工程师人工确认；批准前不可修改工况，驳回仅记审计，不会自动升级为硬约束。
+        AI 通过 MCP/REST 提交的修改须经注册工程师批准后才能生效。驳回只留下审核记录，不会新增硬约束。
       </p>
 
       <div v-if="workbenchState.pendingAiPatches.length === 0" class="empty-mini">
@@ -300,7 +300,7 @@ function refreshAll(): void {
         v-if="!workbenchState.constraintsState || workbenchState.constraintsState.constraints.length === 0"
         class="empty-mini"
       >
-        当前项目无生效硬约束（桌面/MCP/确定性寻优共用同一约束库）
+        项目暂无生效的硬约束。桌面端、MCP 和寻优共用这些约束。
       </div>
 
       <div v-else class="stack-list">

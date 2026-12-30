@@ -97,7 +97,7 @@ function renderScatter(): void {
         formatter: (p: { data?: { name?: string; violations?: number; value?: number[] } }) => {
           const d = p.data;
           if (!d || !d.value) return "";
-          return `<b>${d.name}</b><br/>造价增量: ${formatCny(d.value[0])} 元<br/>水力罚分: ${d.value[1]}<br/>违规项数: ${d.violations}<br/><i>点击载入冻结 Patch 预览</i>`;
+          return `<b>${d.name}</b><br/>造价增量: ${formatCny(d.value[0])} 元<br/>水力罚分: ${d.value[1]}<br/>违规项数: ${d.violations}<br/><i>点选方案，预览修改</i>`;
         },
       },
       legend: {
@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="!result" class="pareto-empty">
-      配置参数并点击 <b>「启动确定性寻优」</b>，系统将在隔离沙箱中按 0C8 项目硬约束共同校验并筛选多目标帕累托前沿（不污染正式工况树）。
+      设置参数后点<b>「启动确定性寻优」</b>。寻优会排除违反项目硬约束的方案，再比较造价和水力表现。现有工况不变。
     </div>
 
     <div v-else class="pareto-grid">
@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="result.rejected.length > 0" class="rej-box">
-            <div class="rej-title">已拦截候选（共享 0C8 硬约束 / 造价预算）</div>
+            <div class="rej-title">超出预算或违反硬约束的方案</div>
             <div v-for="r in result.rejected.slice(0, 6)" :key="r.candidate_id" class="rej-row mono">
               <span>{{ r.candidate_id }}</span>
               <span class="badge badge-err">{{ r.reason }}</span>
